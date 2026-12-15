@@ -1053,9 +1053,27 @@ export function Dashboard() {
                       color="white"
                       display="flex"
                       alignItems="center"
-                      gap={2}
+                      flexWrap="wrap"
+                      columnGap={2}
+                      rowGap={0.5}
                     >
-                      {selectedProbe.isManualProbe ? (selectedProbe.name || selectedProbe.esn) : (selectedProbe.esn || selectedProbe.name)}
+                      <Text as="span">
+                        {selectedProbe.name?.trim() || selectedProbe.esn}
+                      </Text>
+                      {!selectedProbe.isManualProbe &&
+                        selectedProbe.name?.trim() &&
+                        selectedProbe.esn &&
+                        selectedProbe.name.trim() !== selectedProbe.esn && (
+                          <Text
+                            as="span"
+                            fontSize="sm"
+                            fontWeight="medium"
+                            fontFamily="mono"
+                            color="gray.400"
+                          >
+                            {selectedProbe.esn}
+                          </Text>
+                        )}
                       <motion.div
                         animate={{ rotate: selectedProbe ? 0 : 180 }}
                         transition={{ duration: 0.4 }}
@@ -1068,6 +1086,8 @@ export function Dashboard() {
                   <MenuList
                     bg="gray.800"
                     borderColor="gray.600"
+                    minW="260px"
+                    maxW="360px"
                     maxH="300px"
                     overflowY="auto"
                     zIndex={10}
@@ -1081,40 +1101,54 @@ export function Dashboard() {
                       .map((probe) => {
                         const probeKey = probe.id;
                         const selectedKey = selectedProbe.isManualProbe ? selectedProbe.esn : selectedProbe.id;
+                        const isSelected = probeKey === selectedKey;
+                        const probeName = probe.name?.trim();
+                        const hasDistinctName = Boolean(probeName && probeName !== probe.esn);
+
                         return (
                           <MenuItem
                             key={probeKey}
                             onClick={() => handleProbeSelect(probeKey)}
-                            bg={
-                              probeKey === selectedKey
-                                ? COLORS.primary
-                                : "gray.800"
-                            }
+                            py={2}
+                            bg={isSelected ? COLORS.primary : "gray.800"}
                             color="white"
                             _hover={{
-                              bg:
-                                probeKey === selectedKey
-                                  ? COLORS.primaryDark
-                                  : "gray.700",
+                              bg: isSelected ? COLORS.primaryDark : "gray.700",
                             }}
                             _focus={{
-                              bg:
-                                probeKey === selectedKey
-                                  ? COLORS.primaryDark
-                                  : "gray.700",
+                              bg: isSelected ? COLORS.primaryDark : "gray.700",
                             }}
                           >
-                            <Flex align="center" gap={3} w="100%">
+                            <Flex align="center" gap={3} w="100%" minW={0}>
                               <Box
-                                w="12px"
-                                h="12px"
+                                w="10px"
+                                h="10px"
                                 borderRadius="full"
                                 bg={getStatusColor(probe.status)}
                                 flexShrink={0}
                               />
-                              <Text flex="1" isTruncated>
-                                {probe.esn}
-                              </Text>
+                              <Box flex="1" minW={0}>
+                                <Text
+                                  fontWeight="semibold"
+                                  fontSize="sm"
+                                  color="white"
+                                  lineHeight="short"
+                                  isTruncated
+                                >
+                                  {probeName || probe.esn}
+                                </Text>
+                                {hasDistinctName && (
+                                  <Text
+                                    fontSize="xs"
+                                    fontFamily="mono"
+                                    color={isSelected ? "whiteAlpha.800" : "gray.400"}
+                                    lineHeight="short"
+                                    isTruncated
+                                  >
+                                    {probe.esn}
+                                  </Text>
+                                )}
+                              </Box>
                             </Flex>
                           </MenuItem>
                         );

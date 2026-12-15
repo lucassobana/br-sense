@@ -1,0 +1,170 @@
+/* Paginação e impressão A4 (retrato e paisagem) do módulo de Relatórios BR Sense */
+.brs-print-document {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+}
+
+.brs-print-page {
+  background: #ffffff;
+  color: #24384f;
+  width: 100%;
+  max-width: 794px;
+  margin: 0 auto;
+  padding: 28px 32px;
+  border-radius: 6px;
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.35);
+}
+
+.brs-print-page.brs-landscape {
+  max-width: 1123px;
+}
+
+.brs-print-page[data-screen-hidden="true"] {
+  display: none;
+}
+
+.brs-print-only {
+  display: none;
+}
+
+@page {
+  size: A4 portrait;
+  margin: 10mm;
+}
+
+@page brs-portrait {
+  size: A4 portrait;
+  margin: 10mm;
+}
+
+@page brs-landscape {
+  size: A4 landscape;
+  margin: 10mm;
+}
+
+@media print {
+  html,
+  body {
+    margin: 0 !important;
+    padding: 0 !important;
+    background: #ffffff !important;
+    color: #24384f !important;
+    overflow: visible !important;
+    height: auto !important;
+    min-height: 0 !important;
+  }
+
+  .brs-no-print {
+    display: none !important;
+  }
+
+  body[data-brs-printing="true"] > :not([data-brs-print-portal]),
+  body:has(> [data-brs-print-portal]) > :not([data-brs-print-portal]) {
+    display: none !important;
+  }
+
+  body[data-brs-printing="true"] > [data-brs-print-portal],
+  body:has(> [data-brs-print-portal]) > [data-brs-print-portal],
+  .brs-print-document {
+    display: block !important;
+    width: 100% !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    gap: 0 !important;
+  }
+
+  .brs-print-page,
+  .brs-print-page[data-screen-hidden="true"] {
+    display: block !important;
+    width: auto !important;
+    max-width: none !important;
+    min-height: 0 !important;
+    height: auto !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    border-radius: 0 !important;
+    box-shadow: none !important;
+    break-after: auto !important;
+    page-break-after: auto !important;
+    print-color-adjust: exact;
+    -webkit-print-color-adjust: exact;
+  }
+
+  .brs-print-page + .brs-print-page {
+    break-before: page;
+    page-break-before: always;
+  }
+
+  .brs-portrait {
+    page: brs-portrait;
+  }
+
+  .brs-print-page.brs-landscape {
+    page: brs-landscape;
+  }
+
+  .brs-page-header {
+    margin-bottom: 8px !important;
+    padding-bottom: 8px !important;
+    break-after: avoid;
+    page-break-after: avoid;
+  }
+
+  .brs-page-content {
+    display: block;
+  }
+
+  .brs-page-footer {
+    margin-top: 10px !important;
+    margin-bottom: 0 !important;
+    padding-top: 6px !important;
+    break-before: avoid;
+    page-break-before: avoid;
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+
+  .brs-print-page table {
+    width: 100%;
+    table-layout: auto;
+  }
+
+  .brs-print-page th,
+  .brs-print-page td {
+    padding: 3.5px 6px !important;
+    font-size: 10.5px !important;
+    line-height: 1.2 !important;
+  }
+
+  .brs-print-page thead {
+    display: table-header-group;
+  }
+
+  .brs-print-page tr,
+  .brs-print-page svg {
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+
+  .brs-print-page button:disabled {
+    opacity: 1;
+  }
+
+  .brs-print-page section {
+    margin-bottom: 10px !important;
+    break-inside: auto;
+  }
+
+  .brs-print-page section:last-child {
+    margin-bottom: 0 !important;
+  }
+
+  .brs-print-page h1,
+  .brs-print-page h2,
+  .brs-print-page h3 {
+    break-after: avoid;
+    page-break-after: avoid;
+  }
+}

@@ -62,6 +62,7 @@ export interface User {
   firstName?: string;
   lastName?: string;
   name?: string;
+  role?: string;
 }
 
 export interface ReadingHistory {
@@ -409,4 +410,115 @@ export const updateNdviArea = async (
 export const deleteNdviArea = async (areaId: string | number): Promise<void> => {
   await api.delete(`/api/ndvi-areas/${areaId}`);
 };
+
+// --- Funções Paginadas da Central de Configurações (Admin) ---
+
+export interface PaginatedResponse<T> {
+  items: T[];
+  total: number;
+  page: number;
+  page_size: number;
+  total_pages: number;
+}
+
+export interface AdminSettingsSummary {
+  total_farms: number;
+  empty_farms: number;
+  total_probes: number;
+  total_manual_probes: number;
+  total_manual_mm: number;
+  farm_options: Array<{ id: number; name: string }>;
+}
+
+export interface AdminFarmItem {
+  id: number;
+  name: string;
+  location: string;
+  user_id: number;
+  owner_name: string;
+  probe_count: number;
+  manual_probe_count: number;
+}
+
+export interface AdminProbeItem {
+  id: number;
+  esn: string;
+  name: string;
+  location: string;
+  farm_id?: number;
+  farm_name: string;
+  latitude?: number | null;
+  longitude?: number | null;
+  cultura?: string | null;
+  data_plantio?: string | null;
+  potencia_cv?: number | null;
+  config_moisture_v1?: number;
+  config_moisture_v2?: number;
+  config_moisture_v3?: number;
+  config_gradient_intensity?: number;
+  latest_moisture_pct?: number | null;
+  latest_depth_cm?: number | null;
+  latest_timestamp?: string | null;
+  computed_status: string;
+}
+
+export interface AdminManualProbeItem {
+  id: number;
+  farm_id: number;
+  farm_name: string;
+  name: string;
+  latitude: number;
+  longitude: number;
+  irrigation_value_mm: number;
+  cultura?: string | null;
+  data_plantio?: string | null;
+  potencia_cv?: number | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export const getAdminSettingsSummary = async (): Promise<AdminSettingsSummary> => {
+  const response = await api.get<AdminSettingsSummary>("/api/admin/settings/summary");
+  return response.data;
+};
+
+export const getPaginatedFarms = async (params: {
+  page: number;
+  page_size: number;
+  search?: string;
+  occupancy?: string;
+}): Promise<PaginatedResponse<AdminFarmItem>> => {
+  const response = await api.get<PaginatedResponse<AdminFarmItem>>(
+    "/api/admin/settings/farms",
+    { params },
+  );
+  return response.data;
+};
+
+export const getPaginatedProbes = async (params: {
+  page: number;
+  page_size: number;
+  search?: string;
+  farm_id?: string;
+}): Promise<PaginatedResponse<AdminProbeItem>> => {
+  const response = await api.get<PaginatedResponse<AdminProbeItem>>(
+    "/api/admin/settings/probes",
+    { params },
+  );
+  return response.data;
+};
+
+export const getPaginatedManualProbes = async (params: {
+  page: number;
+  page_size: number;
+  search?: string;
+  farm_id?: string;
+}): Promise<PaginatedResponse<AdminManualProbeItem>> => {
+  const response = await api.get<PaginatedResponse<AdminManualProbeItem>>(
+    "/api/admin/settings/manual-probes",
+    { params },
+  );
+  return response.data;
+};
+
 

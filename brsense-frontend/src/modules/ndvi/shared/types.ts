@@ -77,7 +77,7 @@ export interface NdviAnalysis {
 }
 
 export interface NdviApi {
-  listScenes(area: NdviArea, signal?: AbortSignal): Promise<NdviScene[]>;
+  listScenes(area: NdviArea, signal?: AbortSignal, days?: number): Promise<NdviScene[]>;
   analyzeScene(
     area: NdviArea,
     scene: NdviScene,
