@@ -10,6 +10,68 @@ export interface ProbeStatusResult {
   isCustomDepth: boolean;
 }
 
+export interface MoistureLimitsSource {
+  config_moisture_v1?: number;
+  config_moisture_v2?: number;
+  config_moisture_v3?: number;
+  config_min?: number;
+  config_max?: number;
+}
+
+export type MoistureStatusCode =
+  | "status_critical"
+  | "status_alert"
+  | "status_ok"
+  | "status_saturated";
+
+/**
+ * Cores exatas das faixas do gráfico de umidade (SoilMoistureChart).
+ * Fonte única de verdade compartilhada entre o gráfico e os pins do mapa.
+ */
+export const MOISTURE_ZONE_COLORS = {
+  critical: "#E53E3E",
+  alert: "#D69E2E",
+  ok: "#38A169",
+  saturated: "#3182CE",
+} as const;
+
+export function getMoistureThresholds(source?: MoistureLimitsSource) {
+  const v1 =
+    source?.config_moisture_v1 ??
+    (source?.config_min ? source.config_min - 10 : 30);
+  const v2 = source?.config_moisture_v2 ?? (source?.config_min ?? 45);
+  const v3 = source?.config_moisture_v3 ?? (source?.config_max ?? 60);
+
+  return { v1, v2, v3 };
+}
+
+export function classifyMoistureStatus(
+  moisture: number,
+  source?: MoistureLimitsSource
+): MoistureStatusCode {
+  const { v1, v2, v3 } = getMoistureThresholds(source);
+  if (moisture < v1) return "status_critical";
+  if (moisture < v2) return "status_alert";
+  if (moisture <= v3) return "status_ok";
+  return "status_saturated";
+}
+
+export function getMoistureColorForValue(
+  moisture: number,
+  source?: MoistureLimitsSource
+): string {
+  switch (classifyMoistureStatus(moisture, source)) {
+    case "status_critical":
+      return MOISTURE_ZONE_COLORS.critical;
+    case "status_alert":
+      return MOISTURE_ZONE_COLORS.alert;
+    case "status_ok":
+      return MOISTURE_ZONE_COLORS.ok;
+    case "status_saturated":
+      return MOISTURE_ZONE_COLORS.saturated;
+  }
+}
+
 export const getStoredMapDepthFilter = (): number => {
   try {
     const val = localStorage.getItem(STORAGE_KEY_MAP_DEPTH);
@@ -68,10 +130,7 @@ export function computeProbeStatus(
   const activeDepth = isCustomDepth ? Number(probeDepthRef) : Number(mapDepthFilter ?? 20);
 
   // Limites de umidade configurados com fallback de segurança padrão (30, 45, 60)
-  const pLimits = probe as Probe & { config_min?: number; config_max?: number };
-  const v1 = pLimits.config_moisture_v1 ?? (pLimits.config_min ? pLimits.config_min - 10 : 30);
-  const v2 = pLimits.config_moisture_v2 ?? (pLimits.config_min ?? 45);
-  const v3 = pLimits.config_moisture_v3 ?? (pLimits.config_max ?? 60);
+  const pLimits = probe as Probe & MoistureLimitsSource;
 
   const readings = probe.readings || [];
 
@@ -87,16 +146,7 @@ export function computeProbeStatus(
   let statusCode = "status_offline";
 
   if (validReading) {
-    const val = Number(validReading.moisture_pct);
-    if (val < v1) {
-      statusCode = "status_critical";
-    } else if (val < v2) {
-      statusCode = "status_alert";
-    } else if (val <= v3) {
-      statusCode = "status_ok";
-    } else {
-      statusCode = "status_saturated";
-    }
+    statusCode = classifyMoistureStatus(Number(validReading.moisture_pct), pLimits);
   }
 
   return {

@@ -328,6 +328,113 @@ export function detailRows(report: SeasonReportData, period: LocalPeriod) {
   }));
 }
 
+export type FluxGroupingMode = "daily" | "every2days" | "weekly";
+
+export interface GroupedDetailRow {
+  groupIndex: number;
+  label: string;
+  startDate: string;
+  endDate: string;
+  days: string[];
+  et0: number | null;
+  water: number | null;
+  complete: boolean;
+  moisture: (number | null)[];
+}
+
+/**
+ * Define a granularidade do cabeçalho de ET0 e Pluviometria em Solo + Clima:
+ * - 7d, 15d ou range personalizado < 20 dias: diário
+ * - 30d ou range personalizado entre 20 e 59 dias (incluindo > 40 e < 60): a cada 2 dias
+ * - 60d, 90d, 120d ou range personalizado >= 60 dias: semanal
+ */
+export function resolveFluxGroupingMode(
+  period: LocalPeriod,
+  periodLabel?: string,
+): FluxGroupingMode {
+  if (periodLabel === "7d" || periodLabel === "15d") return "daily";
+  if (periodLabel === "30d") return "every2days";
+  if (periodLabel === "60d" || periodLabel === "90d" || periodLabel === "120d") {
+    return "weekly";
+  }
+
+  const totalDays = calendarDays(period).length;
+  if (totalDays < 20) return "daily";
+  if (totalDays < 60) return "every2days";
+  return "weekly";
+}
+
+function aggregateDetailBucket(
+  report: SeasonReportData,
+  bucketRows: ReturnType<typeof detailRows>,
+  groupIndex: number,
+  label: string,
+): GroupedDetailRow {
+  const startDate = bucketRows[0]!.date;
+  const endDate = bucketRows[bucketRows.length - 1]!.date;
+  const moisture = report.layers.map((_, layerIdx) => {
+    const vals = bucketRows
+      .map((r) => r.moisture[layerIdx])
+      .filter((v): v is number => v !== null && Number.isFinite(v));
+    if (!vals.length) return null;
+    return vals.reduce((acc, v) => acc + v, 0) / vals.length;
+  });
+
+  return {
+    groupIndex,
+    label,
+    startDate,
+    endDate,
+    days: bucketRows.map((r) => r.date),
+    et0: sumKnown(bucketRows.map((r) => r.et0)),
+    water: sumKnown(bucketRows.map((r) => r.water)),
+    complete: bucketRows.every((r) => r.complete),
+    moisture,
+  };
+}
+
+export function groupedDetailRows(
+  report: SeasonReportData,
+  period: LocalPeriod,
+  mode: FluxGroupingMode = resolveFluxGroupingMode(period, report.periodLabel),
+): GroupedDetailRow[] {
+  const daily = detailRows(report, period);
+  if (!daily.length) return [];
+
+  if (mode === "daily") {
+    return daily.map((row, idx) =>
+      aggregateDetailBucket(report, [row], idx + 1, shortDate(row.date)),
+    );
+  }
+
+  if (mode === "every2days") {
+    const groups: GroupedDetailRow[] = [];
+    for (let i = 0; i < daily.length; i += 2) {
+      const chunk = daily.slice(i, i + 2);
+      const start = chunk[0]!.date;
+      const end = chunk[chunk.length - 1]!.date;
+      const label =
+        start === end ? shortDate(start) : `${shortDate(start)}–${shortDate(end)}`;
+      groups.push(aggregateDetailBucket(report, chunk, groups.length + 1, label));
+    }
+    return groups;
+  }
+
+  const buckets = new Map<string, typeof daily>();
+  for (const row of daily) {
+    const key = startOfIsoWeek(row.date);
+    const list = buckets.get(key) ?? [];
+    list.push(row);
+    buckets.set(key, list);
+  }
+
+  return [...buckets.entries()]
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(([, weekRows], idx) =>
+      aggregateDetailBucket(report, weekRows, idx + 1, `Semana ${idx + 1}`),
+    );
+}
+
 export interface WeeklyDetailRow {
   weekIndex: number;
   label: string;
@@ -344,41 +451,17 @@ export function weeklyDetailRows(
   report: SeasonReportData,
   period: LocalPeriod,
 ): WeeklyDetailRow[] {
-  const daily = detailRows(report, period);
-  const buckets = new Map<string, typeof daily>();
-
-  for (const row of daily) {
-    const key = startOfIsoWeek(row.date);
-    const list = buckets.get(key) ?? [];
-    list.push(row);
-    buckets.set(key, list);
-  }
-
-  return [...buckets.entries()]
-    .sort(([a], [b]) => a.localeCompare(b))
-    .map(([, weekRows], idx) => {
-      const startDate = weekRows[0]!.date;
-      const endDate = weekRows[weekRows.length - 1]!.date;
-      const moisture = report.layers.map((_, layerIdx) => {
-        const vals = weekRows
-          .map((r) => r.moisture[layerIdx])
-          .filter((v): v is number => v !== null && Number.isFinite(v));
-        if (!vals.length) return null;
-        return vals.reduce((acc, v) => acc + v, 0) / vals.length;
-      });
-
-      return {
-        weekIndex: idx + 1,
-        label: `Semana ${idx + 1}`,
-        startDate,
-        endDate,
-        days: weekRows.map((r) => r.date),
-        et0: sumKnown(weekRows.map((r) => r.et0)),
-        water: sumKnown(weekRows.map((r) => r.water)),
-        complete: weekRows.every((r) => r.complete),
-        moisture,
-      };
-    });
+  return groupedDetailRows(report, period, "weekly").map((g) => ({
+    weekIndex: g.groupIndex,
+    label: g.label,
+    startDate: g.startDate,
+    endDate: g.endDate,
+    days: g.days,
+    et0: g.et0,
+    water: g.water,
+    complete: g.complete,
+    moisture: g.moisture,
+  }));
 }
 
 export function readingsInPeriod(

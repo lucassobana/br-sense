@@ -122,6 +122,10 @@ const pFmt = new Intl.NumberFormat("pt-BR", { maximumFractionDigits: 0 });
 const fmt = (n: number | null | undefined) =>
   n === null || n === undefined ? "—" : vFmt.format(n);
 const shortDate = (iso: string) => dShort.format(new Date(iso)).replace(".", "");
+const MIN_VALID_READING_PCT = 90;
+const MAX_AVAILABLE_PASSES = 7;
+const SCENE_SCAN_BATCH_SIZE = 3;
+const SCENE_LOOKBACK_DAYS = 180;
 
 export function NdviModule({
   areas,
@@ -165,6 +169,7 @@ export function NdviModule({
   const [analyses, setAnalyses] = useState<Record<string, NdviAnalysis>>({});
   const analysesRef = useRef<Record<string, NdviAnalysis>>({});
   const [loadingScenes, setLoadingScenes] = useState(false);
+  const [loadingPasses, setLoadingPasses] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
@@ -244,41 +249,98 @@ export function NdviModule({
       await Promise.resolve();
       if (ac.signal.aborted) return;
       setLoadingScenes(true);
+      setLoadingPasses(true);
       setError("");
       setScenes([]);
       setAnalyses({});
+      analysesRef.current = {};
+      setSceneId("");
+      setCompareId("");
       try {
-        const list = await client.listScenes(selected, ac.signal);
+        const list = await client.listScenes(
+          selected,
+          ac.signal,
+          SCENE_LOOKBACK_DAYS,
+        );
         if (ac.signal.aborted) return;
         setScenes(list);
-        const firstClean =
-          list.find((s) => (s.tileCloudPct ?? 0) <= 10) ??
-          list.find((s) => (s.tileCloudPct ?? 0) <= 35) ??
-          list[0];
-        const secondClean =
-          list.find(
-            (s) => s.id !== firstClean?.id && (s.tileCloudPct ?? 0) <= 20,
-          ) ??
-          list.find(
-            (s) => s.id !== firstClean?.id && (s.tileCloudPct ?? 0) <= 45,
-          ) ??
-          list[1] ??
-          firstClean;
-        setSceneId(firstClean?.id ?? "");
-        setCompareId(secondClean?.id ?? "");
         setLoadingScenes(false);
-        const targets = list.slice(0, 7);
-        for (const s of targets) {
+
+        const candidates = list.filter((s) => (s.tileCloudPct ?? 0) < 99);
+        const validIds: string[] = [];
+        let bestFallback: { id: string; validPct: number } | null = null;
+        let secondFallback: { id: string; validPct: number } | null = null;
+
+        for (
+          let i = 0;
+          i < candidates.length && validIds.length < MAX_AVAILABLE_PASSES;
+          i += SCENE_SCAN_BATCH_SIZE
+        ) {
           if (ac.signal.aborted) return;
-          try {
-            const a = await client.analyzeScene(selected, s, ac.signal);
-            if (!ac.signal.aborted) {
-              setAnalyses((prev) => ({ ...prev, [s.id]: a }));
+          const batch = candidates.slice(i, i + SCENE_SCAN_BATCH_SIZE);
+          const results = await Promise.all(
+            batch.map(async (s) => {
+              try {
+                const a = await client.analyzeScene(selected, s, ac.signal);
+                return { scene: s, analysis: a };
+              } catch {
+                // falhas pontuais são tratadas na seleção ativa
+                return null;
+              }
+            }),
+          );
+          if (ac.signal.aborted) return;
+
+          const batchMap: Record<string, NdviAnalysis> = {};
+          for (const item of results) {
+            if (!item) continue;
+            batchMap[item.scene.id] = item.analysis;
+
+            if (item.analysis.validPct > MIN_VALID_READING_PCT) {
+              validIds.push(item.scene.id);
+            } else {
+              const pct = item.analysis.validPct;
+              if (!bestFallback || pct > bestFallback.validPct) {
+                secondFallback = bestFallback;
+                bestFallback = { id: item.scene.id, validPct: pct };
+              } else if (!secondFallback || pct > secondFallback.validPct) {
+                secondFallback = { id: item.scene.id, validPct: pct };
+              }
             }
-          } catch {
-            // falhas pontuais são tratadas na seleção ativa
+          }
+
+          if (Object.keys(batchMap).length > 0) {
+            analysesRef.current = { ...analysesRef.current, ...batchMap };
+            setAnalyses((prev) => ({ ...prev, ...batchMap }));
+          }
+
+          if (validIds.length >= 1) {
+            setSceneId((prev) => prev || validIds[0]);
+          }
+          if (validIds.length >= 2) {
+            setCompareId((prev) => prev || validIds[1]);
           }
         }
+
+        if (ac.signal.aborted) return;
+
+        if (validIds.length === 0) {
+          const fallbackFirst = bestFallback?.id ?? list[0]?.id ?? "";
+          const fallbackSecond =
+            secondFallback?.id ??
+            list.find((s) => s.id !== fallbackFirst)?.id ??
+            fallbackFirst;
+          setSceneId((prev) => prev || fallbackFirst);
+          setCompareId((prev) => prev || fallbackSecond);
+        } else if (validIds.length === 1) {
+          const fallbackSecond =
+            bestFallback?.id ??
+            list.find((s) => s.id !== validIds[0])?.id ??
+            validIds[0];
+          setCompareId((prev) => prev || fallbackSecond);
+        }
+
+        setLoadingPasses(false);
       } catch (e: unknown) {
         if (!ac.signal.aborted) {
           setError(
@@ -287,24 +349,46 @@ export function NdviModule({
               : "Não foi possível consultar as passagens.",
           );
           setLoadingScenes(false);
+          setLoadingPasses(false);
         }
       }
     })();
     return () => ac.abort();
   }, [client, selected, refreshTick]);
 
-  const scene = scenes.find((s) => s.id === sceneId) ?? scenes[0];
+  const availableScenes = useMemo(
+    () =>
+      scenes
+        .filter((s) => {
+          const a = analyses[s.id];
+          return Boolean(a && a.validPct > MIN_VALID_READING_PCT);
+        })
+        .slice(0, MAX_AVAILABLE_PASSES),
+    [analyses, scenes],
+  );
+
+  const scene =
+    scenes.find((s) => s.id === sceneId) ??
+    (!loadingPasses ? (availableScenes[0] ?? scenes[0]) : undefined);
   const compareScene =
-    scenes.find((s) => s.id === compareId) ?? scenes[1] ?? scene;
+    scenes.find((s) => s.id === compareId) ??
+    (!loadingPasses
+      ? (availableScenes.find((s) => s.id !== scene?.id) ??
+          scenes.find((s) => s.id !== scene?.id) ??
+          scene)
+      : undefined);
   const active = scene ? analyses[scene.id] : undefined;
   const compareAnalysis = compareScene ? analyses[compareScene.id] : undefined;
 
   useEffect(() => {
     if (!selected) return;
     const ac = new AbortController();
-    const needed = [scene, compareScene].filter(
-      (s): s is NdviScene => Boolean(s && !analysesRef.current[s.id]),
-    );
+    const seenIds = new Set<string>();
+    const needed = [scene, compareScene].filter((s): s is NdviScene => {
+      if (!s || analysesRef.current[s.id] || seenIds.has(s.id)) return false;
+      seenIds.add(s.id);
+      return true;
+    });
     if (!needed.length) return;
     Promise.resolve().then(() => {
       if (!ac.signal.aborted) setBusy(true);
@@ -318,9 +402,11 @@ export function NdviModule({
     )
       .then((entries) => {
         if (!ac.signal.aborted) {
+          const nextMap = Object.fromEntries(entries);
+          analysesRef.current = { ...analysesRef.current, ...nextMap };
           setAnalyses((prev) => ({
             ...prev,
-            ...Object.fromEntries(entries),
+            ...nextMap,
           }));
         }
       })
@@ -337,6 +423,13 @@ export function NdviModule({
     return () => ac.abort();
   }, [client, compareScene, scene, selected]);
 
+  const availableSeries = useMemo(
+    () =>
+      availableScenes
+        .map((s) => analyses[s.id])
+        .filter((a): a is NdviAnalysis => Boolean(a)),
+    [analyses, availableScenes],
+  );
   const series = useMemo(
     () =>
       scenes
@@ -344,9 +437,10 @@ export function NdviModule({
         .filter((a): a is NdviAnalysis => Boolean(a)),
     [analyses, scenes],
   );
+  const chartSeries = availableSeries.length > 0 ? availableSeries : series;
   const cleanSeries = useMemo(
-    () => series.filter((a) => a.mean !== null),
-    [series],
+    () => chartSeries.filter((a) => a.mean !== null),
+    [chartSeries],
   );
   const previousClean = cleanSeries.find((a) => a.sceneId !== active?.sceneId);
   const delta =
@@ -523,7 +617,7 @@ export function NdviModule({
             h={{ base: "32px", sm: "34px" }}
             flex={{ base: "1 1 auto", sm: "0 0 auto" }}
             borderRadius="lg"
-            isLoading={busy || loadingScenes}
+            isLoading={busy || loadingScenes || (loadingPasses && !active)}
             leftIcon={<RefreshCw size={14} />}
             onClick={() => setRefreshTick((v) => v + 1)}
           >
@@ -1227,7 +1321,7 @@ export function NdviModule({
                           onSelect={setSelectedId}
                           basemap={basemap}
                         />
-                        {busy && (
+                        {(busy || loadingScenes || (loadingPasses && !active)) && (
                           <HStack
                             position="absolute"
                             left="15px"
@@ -1244,7 +1338,9 @@ export function NdviModule({
                           >
                             <Spinner size="xs" />
                             <Text as="span">
-                              Processando recorte em 10 metros…
+                              {loadingPasses && !active
+                                ? "Buscando passagem com mais de 90% de leitura…"
+                                : "Processando recorte em 10 metros…"}
                             </Text>
                           </HStack>
                         )}
@@ -1296,14 +1392,46 @@ export function NdviModule({
                           <Calendar size={14} />
                           <Text as="span">
                             Passagens disponíveis{" "}
-                            <Text as="strong">({scenes.length})</Text>
+                            <Text as="strong">({availableScenes.length})</Text>
                           </Text>
+                          {loadingPasses && (
+                            <Spinner size="xs" color="#63b3ed" />
+                          )}
                         </HStack>
                         <Text as="span">
-                          Toque em uma data para atualizar o mapa
+                          {loadingPasses
+                            ? "Buscando passagens com mais de 90% de leitura…"
+                            : "Somente passagens com >90% de leitura · toque em uma data para atualizar o mapa"}
                         </Text>
                       </Flex>
 
+                      {availableScenes.length === 0 ? (
+                        <Flex
+                          align="center"
+                          justify="center"
+                          gap={2}
+                          p={4}
+                          bg="#0c1829"
+                          border="1px solid"
+                          borderColor="#1e3a5f"
+                          borderRadius="md"
+                          color="#8aa8bc"
+                          fontSize="xs"
+                        >
+                          {loadingScenes || loadingPasses ? (
+                            <>
+                              <Spinner size="xs" color="#63b3ed" />
+                              <Text as="span">
+                                Buscando as últimas passagens com mais de 90% de leitura…
+                              </Text>
+                            </>
+                          ) : (
+                            <Text as="span">
+                              Nenhuma passagem com mais de 90% de leitura encontrada nos últimos períodos.
+                            </Text>
+                          )}
+                        </Flex>
+                      ) : (
                       <Box
                         role="listbox"
                         aria-label="Datas das imagens"
@@ -1322,7 +1450,7 @@ export function NdviModule({
                           },
                         }}
                       >
-                        {scenes.slice(0, 7).map((s) => {
+                        {availableScenes.map((s) => {
                           const a = analyses[s.id];
                           const isSelected = s.id === scene?.id;
                           const cloudy =
@@ -1334,6 +1462,11 @@ export function NdviModule({
                               type="button"
                               role="option"
                               aria-selected={isSelected}
+                              title={
+                                a
+                                  ? `${dLong.format(new Date(s.acquiredAt))} · ${pFmt.format(a.validPct)}% de leitura`
+                                  : undefined
+                              }
                               minW={{ base: "105px", md: "0" }}
                               flexShrink={0}
                               textAlign="left"
@@ -1401,6 +1534,23 @@ export function NdviModule({
                                     />
                                   </Box>
                                 ) : null}
+                                {a && (
+                                  <Box
+                                    as="span"
+                                    position="absolute"
+                                    top="3px"
+                                    left="3px"
+                                    bg="rgba(10, 22, 40, 0.85)"
+                                    borderRadius="sm"
+                                    px={1}
+                                    fontSize="9px"
+                                    fontWeight="600"
+                                    color="#90cdf4"
+                                    lineHeight="1.3"
+                                  >
+                                    {pFmt.format(a.validPct)}%
+                                  </Box>
+                                )}
                                 <Box
                                   as="span"
                                   position="absolute"
@@ -1436,6 +1586,7 @@ export function NdviModule({
                           );
                         })}
                       </Box>
+                      )}
                     </Box>
 
                     <Box
@@ -1556,7 +1707,7 @@ export function NdviModule({
                       </Button>
                     </Flex>
                     <EvolutionChart
-                      series={series}
+                      series={chartSeries}
                       selectedSceneId={scene?.id}
                       onSelect={setSceneId}
                     />
@@ -1746,7 +1897,7 @@ export function NdviModule({
                     borderRadius="xl"
                   >
                     <EvolutionChart
-                      series={series}
+                      series={chartSeries}
                       selectedSceneId={scene?.id}
                       onSelect={(id) => {
                         setSceneId(id);

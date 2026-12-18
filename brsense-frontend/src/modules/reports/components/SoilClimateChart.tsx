@@ -6,6 +6,7 @@ import {
   dayStart,
   detailRows,
   fullDate,
+  groupedDetailRows,
   localClock,
   localDay,
   nearestReading,
@@ -13,9 +14,9 @@ import {
   periodBounds,
   readingPath,
   readingsInPeriod,
+  resolveFluxGroupingMode,
   shortDate,
   sumKnown,
-  weeklyDetailRows,
 } from "../domain";
 import { chartColors } from "../theme";
 import type { LocalPeriod, SeasonReportData } from "../types";
@@ -69,9 +70,14 @@ export function SoilClimateChart({
     [report, period, showFlux],
   );
 
-  const weeklyRows = useMemo(
-    () => (showFlux ? weeklyDetailRows(report, period) : []),
-    [report, period, showFlux],
+  const fluxGroupingMode = useMemo(
+    () => resolveFluxGroupingMode(period, report.periodLabel),
+    [period, report.periodLabel],
+  );
+
+  const groupedRows = useMemo(
+    () => (showFlux ? groupedDetailRows(report, period, fluxGroupingMode) : []),
+    [report, period, showFlux, fluxGroupingMode],
   );
 
   const totalEt0 = useMemo(
@@ -96,11 +102,17 @@ export function SoilClimateChart({
   const plotHeight = Math.max(1, bottom - top);
 
   const totalColWidth = width < 480 ? 54 : 68;
-  const headerWeeksEnd = Math.max(left + 40, width - totalColWidth);
-  const headerWeeksWidth = Math.max(1, headerWeeksEnd - left);
-  const weekColWidth = headerWeeksWidth / Math.max(1, weeklyRows.length);
-  const compactWeekLabel = weekColWidth < 64;
-  const ultraCompactWeekLabel = weekColWidth < 34;
+  const headerGroupsEnd = Math.max(left + 40, width - totalColWidth);
+  const headerGroupsWidth = Math.max(1, headerGroupsEnd - left);
+  const groupColWidth = headerGroupsWidth / Math.max(1, groupedRows.length);
+  const compactGroupLabel = groupColWidth < 68;
+  const tightGroupLabel = groupColWidth < 36;
+  const headerPeriodLabel =
+    fluxGroupingMode === "daily"
+      ? "Data"
+      : fluxGroupingMode === "every2days"
+        ? "Período (2d)"
+        : "Semana";
 
   const x = (instant: number) =>
     left + ((instant - start) / safeSpan) * plotWidth;
@@ -226,7 +238,13 @@ export function SoilClimateChart({
         role="img"
         aria-label={
           showFlux
-            ? "Gráfico integrado de todas as profundidades; acima: resumo semanal de ET0 e Pluviometria em mm com total do período."
+            ? `Gráfico integrado de todas as profundidades; acima: resumo ${
+                fluxGroupingMode === "daily"
+                  ? "diário"
+                  : fluxGroupingMode === "every2days"
+                    ? "a cada 2 dias"
+                    : "semanal"
+              } de ET0 e Pluviometria em mm com total do período.`
             : "Evolução da umidade do solo em todas as profundidades monitoradas"
         }
       >
@@ -242,11 +260,11 @@ export function SoilClimateChart({
         </defs>
 
         {showFlux && (
-          <g fill={colors.muted} data-testid="weekly-header">
+          <g fill={colors.muted} data-testid="flux-header">
             <rect
-              x={headerWeeksEnd}
+              x={headerGroupsEnd}
               y="0"
-              width={Math.max(0, width - headerWeeksEnd)}
+              width={Math.max(0, width - headerGroupsEnd)}
               height="70"
               fill={light ? "#EEF4FA" : "#19243B"}
               rx="3"
@@ -276,8 +294,8 @@ export function SoilClimateChart({
               strokeWidth="0.8"
             />
             <line
-              x1={headerWeeksEnd}
-              x2={headerWeeksEnd}
+              x1={headerGroupsEnd}
+              x2={headerGroupsEnd}
               y1="0"
               y2="70"
               stroke={colors.grid}
@@ -285,7 +303,7 @@ export function SoilClimateChart({
             />
 
             <text x="0" y="16" fontWeight="600" fill={colors.text}>
-              Semana
+              {headerPeriodLabel}
             </text>
             <text x="0" y="40">
               ET0 (mm)
@@ -294,17 +312,20 @@ export function SoilClimateChart({
               Pluviometria
             </text>
 
-            {weeklyRows.map((week, idx) => {
-              const colX = left + weekColWidth * idx;
-              const colCenterX = colX + weekColWidth / 2;
-              const valueFontSize = ultraCompactWeekLabel
+            {groupedRows.map((group, idx) => {
+              const colX = left + groupColWidth * idx;
+              const colCenterX = colX + groupColWidth / 2;
+              const valueFontSize = tightGroupLabel
                 ? "8px"
-                : compactWeekLabel
+                : compactGroupLabel
                   ? "9.5px"
                   : "10.5px";
+              const isSingleDay = group.startDate === group.endDate;
+              const useWeekShortCode =
+                fluxGroupingMode === "weekly" && groupColWidth < 30;
 
               return (
-                <g key={week.weekIndex} textAnchor="middle">
+                <g key={`${group.startDate}-${group.groupIndex}`} textAnchor="middle">
                   {idx > 0 && (
                     <line
                       x1={colX}
@@ -316,35 +337,46 @@ export function SoilClimateChart({
                       opacity="0.65"
                     />
                   )}
-                  {ultraCompactWeekLabel ? (
+                  {useWeekShortCode ? (
                     <text data-row="date" x={colCenterX} y="16" fontSize="8px">
-                      S{week.weekIndex}
+                      S{group.groupIndex}
                     </text>
-                  ) : compactWeekLabel ? (
-                    week.startDate === week.endDate ? (
-                      <text data-row="date" x={colCenterX} y="16" fontSize="9px">
-                        {shortDate(week.startDate)}
+                  ) : isSingleDay ? (
+                    <text
+                      data-row="date"
+                      x={colCenterX}
+                      y="16"
+                      fontSize={tightGroupLabel ? "7.8px" : compactGroupLabel ? "9px" : "10.5px"}
+                    >
+                      {shortDate(group.startDate)}
+                    </text>
+                  ) : compactGroupLabel ? (
+                    <>
+                      <text
+                        data-row="date"
+                        x={colCenterX}
+                        y="11"
+                        fontSize={tightGroupLabel ? "7.8px" : "8.8px"}
+                      >
+                        {shortDate(group.startDate)}
                       </text>
-                    ) : (
-                      <>
-                        <text data-row="date" x={colCenterX} y="11" fontSize="8.8px">
-                          {shortDate(week.startDate)}
-                        </text>
-                        <text x={colCenterX} y="21" fontSize="8px" opacity="0.85">
-                          {shortDate(week.endDate)}
-                        </text>
-                      </>
-                    )
+                      <text
+                        x={colCenterX}
+                        y="21"
+                        fontSize={tightGroupLabel ? "7.2px" : "8px"}
+                        opacity="0.85"
+                      >
+                        {shortDate(group.endDate)}
+                      </text>
+                    </>
                   ) : (
                     <text
                       data-row="date"
                       x={colCenterX}
                       y="16"
-                      fontSize={weekColWidth < 76 ? "9.5px" : "10.5px"}
+                      fontSize={groupColWidth < 78 ? "9.5px" : "10.5px"}
                     >
-                      {week.startDate === week.endDate
-                        ? shortDate(week.startDate)
-                        : `${shortDate(week.startDate)}–${shortDate(week.endDate)}`}
+                      {`${shortDate(group.startDate)}–${shortDate(group.endDate)}`}
                     </text>
                   )}
                   <text
@@ -353,7 +385,7 @@ export function SoilClimateChart({
                     y="40"
                     fontSize={valueFontSize}
                   >
-                    {number(week.et0)}
+                    {number(group.et0)}
                   </text>
                   <text
                     data-row="water"
@@ -361,7 +393,7 @@ export function SoilClimateChart({
                     y="62"
                     fontSize={valueFontSize}
                   >
-                    {number(week.water)}
+                    {number(group.water)}
                   </text>
                 </g>
               );
@@ -369,12 +401,12 @@ export function SoilClimateChart({
 
             <g
               textAnchor="middle"
-              data-testid="weekly-totals"
+              data-testid="flux-totals"
               fontWeight="700"
             >
               <text
                 data-row="total-label"
-                x={headerWeeksEnd + (width - headerWeeksEnd) / 2}
+                x={headerGroupsEnd + (width - headerGroupsEnd) / 2}
                 y="16"
                 fill={colors.text}
               >
@@ -382,7 +414,7 @@ export function SoilClimateChart({
               </text>
               <text
                 data-row="total-et0"
-                x={headerWeeksEnd + (width - headerWeeksEnd) / 2}
+                x={headerGroupsEnd + (width - headerGroupsEnd) / 2}
                 y="40"
                 fill={colors.et0}
               >
@@ -390,7 +422,7 @@ export function SoilClimateChart({
               </text>
               <text
                 data-row="total-water"
-                x={headerWeeksEnd + (width - headerWeeksEnd) / 2}
+                x={headerGroupsEnd + (width - headerGroupsEnd) / 2}
                 y="62"
                 fill={colors.water}
               >
@@ -489,19 +521,19 @@ export function SoilClimateChart({
 
         <g clipPath={`url(#${clip})`}>
           {showFlux &&
-            weeklyRows.slice(1).map((week) => {
-              const wx = x(dayStart(week.startDate, report.timeZone));
+            groupedRows.slice(1).map((group) => {
+              const gx = x(dayStart(group.startDate, report.timeZone));
               return (
                 <line
-                  key={`week-sep-${week.weekIndex}`}
-                  x1={wx}
-                  x2={wx}
+                  key={`group-sep-${group.groupIndex}`}
+                  x1={gx}
+                  x2={gx}
                   y1={top}
                   y2={bottom}
                   stroke={colors.grid}
                   strokeWidth="0.7"
                   strokeDasharray="3 3"
-                  opacity="0.75"
+                  opacity={fluxGroupingMode === "weekly" ? "0.75" : "0.5"}
                 />
               );
             })}
@@ -738,33 +770,49 @@ export function SoilClimateChart({
                 py="1.5"
                 cursor="pointer"
               >
-                Ver valores semanais por profundidade
+                {fluxGroupingMode === "daily"
+                  ? "Ver valores diários por profundidade"
+                  : fluxGroupingMode === "every2days"
+                    ? "Ver valores agrupados a cada 2 dias por profundidade"
+                    : "Ver valores semanais por profundidade"}
               </Box>
               <DataTable
                 light={light}
-                caption="Agrupamento semanal de ET0, pluviometria e média de umidade por camada."
+                caption={
+                  fluxGroupingMode === "daily"
+                    ? "Valores diários de ET0, pluviometria e média de umidade por camada."
+                    : fluxGroupingMode === "every2days"
+                      ? "Agrupamento a cada 2 dias de ET0, pluviometria e média de umidade por camada."
+                      : "Agrupamento semanal de ET0, pluviometria e média de umidade por camada."
+                }
                 headers={[
-                  "Semana",
-                  "Período",
+                  headerPeriodLabel,
+                  ...(fluxGroupingMode === "weekly" ? ["Período"] : []),
                   "ET0 (mm)",
                   "Pluv. (mm)",
                   ...report.layers.map((l) => `${l.depthCm} cm (%)`),
                 ]}
                 rows={[
-                  ...weeklyRows.map((week) => [
-                    week.label,
-                    week.startDate === week.endDate
-                      ? shortDate(week.startDate)
-                      : `${shortDate(week.startDate)} a ${shortDate(week.endDate)}`,
-                    number(week.et0),
-                    number(week.water),
-                    ...week.moisture.map((value) => number(value)),
+                  ...groupedRows.map((group) => [
+                    group.label,
+                    ...(fluxGroupingMode === "weekly"
+                      ? [
+                          group.startDate === group.endDate
+                            ? shortDate(group.startDate)
+                            : `${shortDate(group.startDate)} a ${shortDate(group.endDate)}`,
+                        ]
+                      : []),
+                    number(group.et0),
+                    number(group.water),
+                    ...group.moisture.map((value) => number(value)),
                   ]),
                   [
                     <Text key="total-lbl" as="strong" fontWeight="700">
                       Total
                     </Text>,
-                    `${shortDate(period.start)} a ${shortDate(period.end)}`,
+                    ...(fluxGroupingMode === "weekly"
+                      ? [`${shortDate(period.start)} a ${shortDate(period.end)}`]
+                      : []),
                     <Text key="total-et0" as="strong" fontWeight="700">
                       {number(totalEt0)}
                     </Text>,

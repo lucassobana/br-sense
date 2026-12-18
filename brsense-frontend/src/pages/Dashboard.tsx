@@ -639,10 +639,21 @@ export function Dashboard() {
         let finalEnd: string | undefined;
 
         if (period === "Personalizado" && startDateStr && endDateStr) {
-          finalStart = new Date(startDateStr).toISOString();
+          const [sYear, sMonth, sDay] = startDateStr.split("-").map(Number);
+          const startObj =
+            sYear && sMonth && sDay
+              ? new Date(sYear, sMonth - 1, sDay, 0, 0, 0, 0)
+              : new Date(startDateStr);
+          finalStart = startObj.toISOString();
 
-          const endObj = new Date(endDateStr);
-          endObj.setHours(23, 59, 59, 999);
+          const [eYear, eMonth, eDay] = endDateStr.split("-").map(Number);
+          const endObj =
+            eYear && eMonth && eDay
+              ? new Date(eYear, eMonth - 1, eDay, 23, 59, 59, 999)
+              : new Date(endDateStr);
+          if (!(eYear && eMonth && eDay)) {
+            endObj.setHours(23, 59, 59, 999);
+          }
           finalEnd = endObj.toISOString();
         } else if (period !== "Personalizado") {
           const now = new Date();
@@ -727,6 +738,8 @@ export function Dashboard() {
     setSelectedPeriod(period);
     if (period === "Personalizado" && start && end) {
       setCustomRange({ start, end });
+    } else if (period !== "Personalizado") {
+      setCustomRange({});
     }
   };
 
@@ -1249,6 +1262,8 @@ export function Dashboard() {
                               }
                               onConfigUpdate={() => loadData()}
                               selectedPeriod={selectedPeriod}
+                              customStartDate={customRange.start}
+                              customEndDate={customRange.end}
                               onPeriodChange={handlePeriodChange}
                               selectedDepthRef={
                                 selectedDepthRefs[selectedProbe.id] ?? null
@@ -1294,6 +1309,8 @@ export function Dashboard() {
                             showZones={true}
                             metric="temperature"
                             selectedPeriod={selectedPeriod}
+                            customStartDate={customRange.start}
+                            customEndDate={customRange.end}
                             onPeriodChange={handlePeriodChange}
                           />
                         ) : (

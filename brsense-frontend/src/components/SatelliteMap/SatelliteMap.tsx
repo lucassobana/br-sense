@@ -9,7 +9,12 @@ import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
 import type { Measurement, RadarFrame, MapLayer, Farm } from '../../types';
 import { COLORS } from '../../colors/colors';
-import { PiAlignTopSimpleFill } from "react-icons/pi";
+import {
+    ProbeMarker,
+    createBrSenseMoistureColorAdapter,
+    mapPointToProbeData,
+    toProbeDepth,
+} from '../ProbePin';
 import { ProbeCard } from '../ProbeCard/ProbeCard';
 import { RainViewerRadarLayer } from "../RainViewer/RainViewer";
 import { RainViewerTimeline } from '../RainViewer/RainViewerTimeline';
@@ -72,11 +77,8 @@ const fetchRainViewerFrames = async (): Promise<RadarFrame[]> => {
 // Tipos de período de chuva
 export type RainPeriod = '1h' | '24h' | '7d' | '15d' | '30d';
 
-// --- Configuração de Ícones Dinâmicos ---
-const createCustomIcon = (color: string, rainValue: number | null, showRain: boolean, isManualProbe: boolean = false) => {
-    const IconComponent = isManualProbe ? MdWaterDrop : PiAlignTopSimpleFill;
-
-    // Renderiza o ícone e, opcionalmente, a badge de chuva
+// --- Configuração de Ícone Dinâmico para Sondas Manuais ---
+const createManualProbeIcon = (color: string, rainValue: number | null, showRain: boolean) => {
     const iconMarkup = renderToStaticMarkup(
         <div style={{ position: 'relative', width: '100%', height: '100%' }}>
             {/* Badge de Chuva (aparece apenas se showRain for true) */}
@@ -97,7 +99,9 @@ const createCustomIcon = (color: string, rainValue: number | null, showRain: boo
                     border: '1px solid rgba(255,255,255,0.4)',
                     zIndex: 1000
                 }}>
-                    {rainValue != null && Number.isFinite(Number(rainValue)) ? `${Number(rainValue).toFixed(1)} mm` : '--'}
+                    {rainValue != null && Number.isFinite(Number(rainValue))
+                        ? `${Number(rainValue).toLocaleString('pt-BR', { minimumFractionDigits: 1, maximumFractionDigits: 1 })} mm`
+                        : '— mm'}
                     {/* Seta/triângulo apontando para baixo */}
                     <div style={{
                         position: 'absolute',
@@ -113,7 +117,7 @@ const createCustomIcon = (color: string, rainValue: number | null, showRain: boo
                 </div>
             )}
 
-            {/* Ícone da Sonda */}
+            {/* Ícone da Sonda Manual */}
             <div style={{
                 color: color,
                 fontSize: '32px',
@@ -124,7 +128,7 @@ const createCustomIcon = (color: string, rainValue: number | null, showRain: boo
                 width: '100%',
                 height: '100%'
             }}>
-                <IconComponent />
+                <MdWaterDrop />
             </div>
         </div>
     );
@@ -146,6 +150,8 @@ export interface MapPoint {
     lng: number;
     statusCode: string;
     readings: Measurement[];
+    last_communication?: string;
+    online?: boolean;
     config_min?: number;
     config_max?: number;
     config_moisture_v1?: number;
@@ -924,30 +930,6 @@ export const SatelliteMap: React.FC<SatelliteMapProps> = ({
         return false;
     });
 
-    // Helper para calcular a cor baseada na leitura da profundidade selecionada
-    const getMarkerColorForDepth = (point: MapPoint, depth: number) => {
-        const reading = [...point.readings]
-            .filter(r => Number(r.depth_cm) === Number(depth))
-            .sort((a, b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime())
-            .find(r => r.moisture_pct !== null && r.moisture_pct !== undefined);
-
-        if (!reading) return '#A0AEC0'; // Cinza (Sem leitura)
-
-        // Pega o valor exato sem arredondamentos prévios
-        const value = Number(reading.moisture_pct);
-
-        // Carrega os limites exatos (com fallback de segurança para dados antigos)
-        const v1 = point.config_moisture_v1 ?? (point.config_min ? point.config_min - 10 : 30);
-        const v2 = point.config_moisture_v2 ?? (point.config_min ?? 45);
-        const v3 = point.config_moisture_v3 ?? (point.config_max ?? 60);
-
-        // Lógica matemática estrita, idêntica ao gráfico
-        if (value < v1) return '#E53E3E';  // Vermelho (Crítico)
-        if (value < v2) return '#D69E2E';  // Amarelo (Alerta)
-        if (value <= v3) return '#38A169'; // Verde (Ideal)
-        return '#3182CE';                  // Azul (Saturado)
-    };
-
     // --- Dispersão de Pontos ---
     const processedPoints = useMemo(() => {
         const grouped: Record<string, MapPoint[]> = {};
@@ -988,6 +970,21 @@ export const SatelliteMap: React.FC<SatelliteMapProps> = ({
         });
         return result;
     }, [points]);
+
+    const probeLimitsById = useMemo(() => {
+        const map = new Map<string, DisplayMapPoint>();
+        processedPoints.forEach((p) => {
+            if (!p.isManualProbe) {
+                map.set(String(p.id), p);
+            }
+        });
+        return map;
+    }, [processedPoints]);
+
+    const getMoistureColor = useMemo(
+        () => createBrSenseMoistureColorAdapter(probeLimitsById),
+        [probeLimitsById],
+    );
 
     useEffect(() => {
         if (isInitialized) return;
@@ -1053,9 +1050,11 @@ export const SatelliteMap: React.FC<SatelliteMapProps> = ({
         >
             <style>
                 {`
-                .custom-marker-icon {
+                .custom-marker-icon,
+                .brsense-probe-marker {
                     background: transparent !important;
                     border: none !important;
+                    overflow: visible !important;
                 }
                 .radar-smooth-transition {
                     transition: opacity 0.4s ease-in-out !important;
@@ -1244,17 +1243,27 @@ export const SatelliteMap: React.FC<SatelliteMapProps> = ({
                         return "#3182CE"; // blue.500
                     };
 
-                    const markerColor = point.isManualProbe ? getManualProbeColor(point.irrigation_value_mm) : getMarkerColorForDepth(point, activeDepth);
+                    const rawRain =
+                        rainPeriod === '1h' ? point.rain_1h
+                        : rainPeriod === '24h' ? point.rain_24h
+                        : rainPeriod === '7d' ? point.rain_7d
+                        : rainPeriod === '15d' ? point.rain_15d
+                        : point.rain_30d;
+                    const rainVal =
+                        rawRain != null && Number.isFinite(Number(rawRain))
+                            ? Number(rawRain)
+                            : null;
 
-                    let rainVal = 0;
-                    if (rainPeriod === '1h') rainVal = point.rain_1h ?? 0;
-                    else if (rainPeriod === '24h') rainVal = point.rain_24h ?? 0;
-                    else if (rainPeriod === '7d') rainVal = point.rain_7d ?? 0;
-                    else if (rainPeriod === '15d') rainVal = point.rain_15d ?? 0;
-                    else if (rainPeriod === '30d') rainVal = point.rain_30d ?? 0;
+                    const handleSelectPoint = () => {
+                        setSelectedPoint(point);
+                        if (!point.isManualProbe) {
+                            const linked = ndviAreas.find((a) => a.deviceId === point.id);
+                            if (linked) setSelectedNdviAreaId(linked.id);
+                        }
+                    };
 
                     return (
-                        <React.Fragment key={point.id}>
+                        <React.Fragment key={point.isManualProbe ? `manual-${point.id}` : `probe-${point.id}`}>
                             {point.isDisplaced && (
                                 <Polyline
                                     positions={[
@@ -1269,20 +1278,34 @@ export const SatelliteMap: React.FC<SatelliteMapProps> = ({
                                 />
                             )}
 
-                            <Marker
-                                position={[point.displayLat, point.displayLng]}
-                                icon={createCustomIcon(markerColor, rainVal, showRain, point.isManualProbe)}
-                                eventHandlers={{
-                                    click: (e) => {
-                                        L.DomEvent.stopPropagation(e);
-                                        setSelectedPoint(point);
-                                        if (!point.isManualProbe) {
-                                            const linked = ndviAreas.find((a) => a.deviceId === point.id);
-                                            if (linked) setSelectedNdviAreaId(linked.id);
+                            {point.isManualProbe ? (
+                                <Marker
+                                    position={[point.displayLat, point.displayLng]}
+                                    icon={createManualProbeIcon(
+                                        getManualProbeColor(point.irrigation_value_mm),
+                                        rainVal,
+                                        showRain,
+                                    )}
+                                    eventHandlers={{
+                                        click: (e) => {
+                                            L.DomEvent.stopPropagation(e);
+                                            handleSelectPoint();
                                         }
-                                    }
-                                }}
-                            />
+                                    }}
+                                />
+                            ) : (
+                                <ProbeMarker
+                                    probe={mapPointToProbeData(point, {
+                                        latitude: point.displayLat,
+                                        longitude: point.displayLng,
+                                        rainfall: rainVal,
+                                    })}
+                                    referenceDepth={toProbeDepth(activeDepth, 20)}
+                                    getMoistureColor={getMoistureColor}
+                                    showRainfall={showRain}
+                                    onClick={handleSelectPoint}
+                                />
+                            )}
                         </React.Fragment>
                     );
                 })}

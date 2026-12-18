@@ -12,6 +12,10 @@ from app.models.user import User
 from app.schemas.device import DeviceRead, DeviceUpdate, DeviceCreate
 from app.core.security import get_current_user_token, get_user_and_roles
 from app.services.agronomic_analysis import analyze_device_data
+from app.services.reading_filters import (
+    get_filtered_latest_moisture_for_depth,
+    has_moisture_spike_rules,
+)
 from app.schemas.analysis import AgronomicDecisionCard
 
 router = APIRouter()
@@ -143,6 +147,34 @@ def read_devices(
         
         if latest_battery and latest_battery.id not in [r.id for r in all_readings]:
             all_readings.append(latest_battery)
+
+        if has_moisture_spike_rules(dev.esn) and all_readings:
+            sanitized_readings = []
+            for r in all_readings:
+                if r.moisture_pct is not None:
+                    filtered_val = get_filtered_latest_moisture_for_depth(
+                        db=db,
+                        device_id=dev.id,
+                        esn=dev.esn,
+                        depth_cm=r.depth_cm,
+                    )
+                    if filtered_val is not None:
+                        sanitized_readings.append(
+                            {
+                                "moisture_pct": filtered_val,
+                                "depth_cm": r.depth_cm,
+                                "temperature_c": r.temperature_c,
+                                "timestamp": r.timestamp,
+                                "battery_status": r.battery_status,
+                                "solar_status": r.solar_status,
+                                "latitude": r.latitude,
+                                "longitude": r.longitude,
+                                "rain_cm": r.rain_cm,
+                            }
+                        )
+                        continue
+                sanitized_readings.append(r)
+            all_readings = sanitized_readings
             
         dev_data["readings"] = all_readings
         result_list.append(dev_data)

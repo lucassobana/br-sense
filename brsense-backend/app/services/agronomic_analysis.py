@@ -13,6 +13,11 @@ from app.services.weather_service import fetch_weather_data
 # Importando os modelos e a função central do motor do Copiloto
 from app.services.agronomic_engine.engine import generate_agronomic_decision
 from app.services.agronomic_engine.models import LayerReading, MoistureBandLimits, WeatherDay
+from app.services.reading_filters import (
+    apply_moisture_spike_filter_to_dicts,
+    get_initial_valid_moisture_by_depth,
+    has_moisture_spike_rules,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -55,16 +60,38 @@ def analyze_device_data(db: Session, esn: str) -> Optional[AgronomicDecisionCard
         Reading.timestamp >= start,
         Reading.depth_cm.isnot(None),
         Reading.moisture_pct.isnot(None),
-    ).order_by(Reading.timestamp.asc()).all()
+    ).order_by(Reading.timestamp.asc(), Reading.id.asc()).all()
+
+    raw_readings = [
+        {
+            "timestamp": row.timestamp,
+            "depth_cm": float(row.depth_cm),
+            "moisture_pct": float(row.moisture_pct),
+        }
+        for row in rows
+    ]
+
+    if raw_readings and has_moisture_spike_rules(device.esn):
+        initial_valid = get_initial_valid_moisture_by_depth(
+            db=db,
+            device_id=device.id,
+            esn=device.esn,
+            before_timestamp=raw_readings[0]["timestamp"],
+        )
+        raw_readings = apply_moisture_spike_filter_to_dicts(
+            raw_readings,
+            esn=device.esn,
+            initial_valid_by_depth=initial_valid,
+        )
 
     readings = [
         LayerReading(
-            timestamp=row.timestamp,
-            depth_cm=int(row.depth_cm),
-            moisture_pct=float(row.moisture_pct),
+            timestamp=item["timestamp"],
+            depth_cm=int(item["depth_cm"]),
+            moisture_pct=float(item["moisture_pct"]),
         )
-        for row in rows
-        if 0.0 <= float(row.moisture_pct) <= 100.0
+        for item in raw_readings
+        if 0.0 <= float(item["moisture_pct"]) <= 100.0
     ]
 
     # 3. Configurar os Limites de Umidade (V1, V2, V3)

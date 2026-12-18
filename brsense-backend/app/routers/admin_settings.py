@@ -11,6 +11,10 @@ from app.models.farm import Farm
 from app.models.manual_probe import ManualProbe
 from app.models.reading import Reading
 from app.models.user import User
+from app.services.reading_filters import (
+    get_filtered_latest_moisture_for_depth,
+    has_moisture_spike_rules,
+)
 from app.settings import settings
 
 router = APIRouter()
@@ -299,6 +303,15 @@ def list_paginated_probes(
     for dev, farm_name in rows:
         latest = latest_reading_map.get(dev.id)
         moisture_pct = latest["moisture_pct"] if latest else None
+        if latest and moisture_pct is not None and has_moisture_spike_rules(dev.esn):
+            filtered_val = get_filtered_latest_moisture_for_depth(
+                db=db,
+                device_id=dev.id,
+                esn=dev.esn,
+                depth_cm=latest["depth_cm"],
+            )
+            if filtered_val is not None:
+                moisture_pct = filtered_val
         computed_status = _compute_probe_status(
             moisture_pct,
             dev.config_moisture_v1,
