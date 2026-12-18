@@ -8,6 +8,7 @@ from app.models.device import Device
 from app.models.farm import Farm
 from app.models.reading import Reading
 from app.decoders.smartone_c import decode_soil_payload
+from app.services.notification_service import NotificationService
 
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
@@ -120,6 +121,7 @@ def ingest_envelope(payload: Dict[str, Any], db: Session) -> dict:
                     pass
             
             # 2. Decodificação
+            new_device_readings: List[Reading] = []
             if raw_payload and isinstance(raw_payload, str):
                 decoded = decode_soil_payload(raw_payload, timestamp=ts)
                 if decoded:                    
@@ -148,8 +150,16 @@ def ingest_envelope(payload: Dict[str, Any], db: Session) -> dict:
                             timestamp=ts
                         )
                         db.add(reading)
+                        new_device_readings.append(reading)
                         readings_count += 1
-            
+
+            if new_device_readings:
+                try:
+                    NotificationService.check_moisture_alerts(db, device, new_device_readings)
+                    NotificationService.check_rain_alerts(db, device, new_device_readings)
+                except Exception as notif_err:
+                    logger.error(f"Erro ao avaliar alertas de notificação para {esn}: {notif_err}")
+
             saved_count += 1
             
         except Exception as e:

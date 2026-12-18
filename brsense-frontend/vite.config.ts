@@ -12,7 +12,14 @@ export default defineConfig({
     }),
     VitePWA({
       registerType: 'autoUpdate', // Força a atualização automática no background
-      includeAssets: ['BRSense_logo.png', 'apple-touch-icon.png', 'icon-192x192.png', 'icon-512x512.png'],
+      devOptions: {
+        enabled: true,
+      },
+      workbox: {
+        importScripts: ['/sw-push.js'],
+        maximumFileSizeToCacheInBytes: 5 * 1024 * 1024,
+      },
+      includeAssets: ['BRSense_logo.png', 'apple-touch-icon.png', 'icon-192x192.png', 'icon-512x512.png', 'sw-push.js'],
       manifest: {
         name: "BR Sense",
         short_name: "BR Sense",

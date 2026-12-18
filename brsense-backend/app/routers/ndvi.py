@@ -11,6 +11,7 @@ from app.models.farm import Farm
 from app.models.reading import Reading
 from app.models.ndvi_area import NdviArea
 from app.services.copernicus_service import CopernicusService, bounds_of_geometry
+from app.services.notification_service import NotificationService
 
 router = APIRouter()
 service = CopernicusService.get_instance()
@@ -91,12 +92,20 @@ def analyze_ndvi_scene(
 ):
     """Processa a imagem real do Sentinel-2 para a cena e área selecionadas."""
     geometry = None
-    if payload and isinstance(payload, dict) and payload.get("geometry"):
-        geometry = payload["geometry"]
+    acquired_at = None
+    if payload and isinstance(payload, dict):
+        if payload.get("geometry"):
+            geometry = payload["geometry"]
+        if payload.get("acquiredAt"):
+            acquired_at = str(payload["acquiredAt"])
     if not geometry:
         geometry = _resolve_area_geometry(area_id, db)
     try:
-        analysis = service.analyze_scene(area_id, geometry, scene_id)
+        analysis = service.analyze_scene(area_id, geometry, scene_id, acquired_at=acquired_at)
+        try:
+            NotificationService.check_ndvi_scene_alert(db, area_id, scene_id, analysis)
+        except Exception as notif_err:
+            print(f"Erro ao verificar notificação NDVI para {area_id}/{scene_id}: {notif_err}")
         return analysis
     except Exception as exc:
         raise HTTPException(

@@ -1,11 +1,12 @@
 # main.py
+import app.models
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from app.settings import settings
 from app.db.session import SessionLocal
 from app.models.request_log import RequestLog
 
-from app.routers import uplink, auth, devices, readings, farms, manual_probes, map_layers, soil_balance, ndvi_areas, ndvi
+from app.routers import uplink, auth, devices, readings, farms, manual_probes, map_layers, soil_balance, ndvi_areas, ndvi, notifications, admin_settings
 
 app = FastAPI(
     title=settings.APP_NAME,
@@ -100,6 +101,8 @@ app.include_router(map_layers.router, prefix="/api/map-layers", tags=["Map Layer
 app.include_router(ndvi_areas.router, prefix="/api/ndvi-areas", tags=["NDVI Areas"])
 app.include_router(ndvi.router, prefix="/api/ndvi", tags=["NDVI Live"])
 app.include_router(soil_balance.router, prefix="/api", tags=["Soil Balance"])
+app.include_router(notifications.router, prefix="/api/notifications", tags=["Notifications"])
+app.include_router(admin_settings.router, prefix="/api/admin/settings", tags=["Admin Settings"])
 
 # Rota de teste simples
 @app.get("/")

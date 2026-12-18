@@ -28,10 +28,12 @@ import {
 } from "@chakra-ui/react";
 import {
   computeProbeStatus,
+  countProbeFilterStats,
   getStoredMapDepthFilter,
   setStoredMapDepthFilter,
   getStoredSelectedDepthRefs,
   setStoredSelectedDepthRefs,
+  isActiveProbeItem,
   DEPTH_CHANGE_EVENT,
 } from "../utils/probeStatus";
 import { useSearchParams, useNavigate } from "react-router-dom";
@@ -45,6 +47,7 @@ import type {
 } from "../components/SoilMoistureChart/SoilMoistureChart";
 import { COLORS } from "../colors/colors";
 import type { MapPoint } from "../components/SatelliteMap/SatelliteMap";
+import { ActiveProbesFilterButton } from "../components/SatelliteMap/ActiveProbesFilterButton";
 import { isUserAdmin } from "../services/auth";
 import { BatteryStatusChart } from "../components/BatteryStatus/BatteryStatusChart";
 import { RainAccumulationCard } from "../components/RainAccumulationCard/RainAccumulationCard";
@@ -225,6 +228,7 @@ export function Dashboard() {
   const userIsAdmin = isUserAdmin();
   const [direction, setDirection] = useState(1);
   const [deviceFilter, setDeviceFilter] = useState<"sondas" | "manuais" | null>(null);
+  const [onlyActiveProbes, setOnlyActiveProbes] = useState<boolean>(false);
 
   const selectedProbe = useMemo(() => {
     if (!probeIdParam) return null;
@@ -420,6 +424,24 @@ export function Dashboard() {
     };
   }, [probes, viewMode]);
 
+  const probeFilterStats = useMemo(() => {
+    const allItems = [
+      ...filteredProbes.map((p) => ({ esn: p.esn, isManualProbe: false })),
+      ...manualProbes.map((mp) => ({ esn: `manual_${mp.id}`, isManualProbe: true })),
+    ];
+    return countProbeFilterStats(allItems);
+  }, [filteredProbes, manualProbes]);
+
+  const handleToggleOnlyActiveProbes = () => {
+    setOnlyActiveProbes((prev) => {
+      const next = !prev;
+      if (next && deviceFilter === "manuais") {
+        setDeviceFilter(null);
+      }
+      return next;
+    });
+  };
+
   const processedTableData = useMemo(() => {
     const farmNameById = new Map<number | undefined, string>(
       farms.map((farm) => [farm.id, farm.name]),
@@ -507,7 +529,9 @@ export function Dashboard() {
     });
 
     let combined = [...mapped, ...mappedManuals];
-    if (deviceFilter === "sondas") {
+    if (userIsAdmin && onlyActiveProbes) {
+      combined = combined.filter(isActiveProbeItem);
+    } else if (deviceFilter === "sondas") {
       combined = combined.filter(item => !item.isManualProbe);
     } else if (deviceFilter === "manuais") {
       combined = combined.filter(item => item.isManualProbe);
@@ -540,7 +564,7 @@ export function Dashboard() {
       if (valA > valB) return sortConfig.direction === "asc" ? 1 : -1;
       return 0;
     });
-  }, [filteredProbes, farms, manualProbes, sortConfig, deviceFilter, selectedDepthRefs, mapDepthFilter]);
+  }, [filteredProbes, farms, manualProbes, sortConfig, deviceFilter, userIsAdmin, onlyActiveProbes, selectedDepthRefs, mapDepthFilter]);
 
   const loadData = useCallback(async () => {
     try {
@@ -639,10 +663,21 @@ export function Dashboard() {
         let finalEnd: string | undefined;
 
         if (period === "Personalizado" && startDateStr && endDateStr) {
-          finalStart = new Date(startDateStr).toISOString();
+          const [sYear, sMonth, sDay] = startDateStr.split("-").map(Number);
+          const startObj =
+            sYear && sMonth && sDay
+              ? new Date(sYear, sMonth - 1, sDay, 0, 0, 0, 0)
+              : new Date(startDateStr);
+          finalStart = startObj.toISOString();
 
-          const endObj = new Date(endDateStr);
-          endObj.setHours(23, 59, 59, 999);
+          const [eYear, eMonth, eDay] = endDateStr.split("-").map(Number);
+          const endObj =
+            eYear && eMonth && eDay
+              ? new Date(eYear, eMonth - 1, eDay, 23, 59, 59, 999)
+              : new Date(endDateStr);
+          if (!(eYear && eMonth && eDay)) {
+            endObj.setHours(23, 59, 59, 999);
+          }
           finalEnd = endObj.toISOString();
         } else if (period !== "Personalizado") {
           const now = new Date();
@@ -727,6 +762,8 @@ export function Dashboard() {
     setSelectedPeriod(period);
     if (period === "Personalizado" && start && end) {
       setCustomRange({ start, end });
+    } else if (period !== "Personalizado") {
+      setCustomRange({});
     }
   };
 
@@ -961,26 +998,44 @@ export function Dashboard() {
                     </Heading>
 
                     {userIsAdmin && (
-                        <ButtonGroup size="sm" isAttached variant="outline" colorScheme="blue">
-                            <Button 
-                                onClick={() => setDeviceFilter(prev => prev === "sondas" ? null : "sondas")}
-                                bg={deviceFilter === "sondas" ? "blue.600" : "transparent"}
-                                color="white"
-                                _hover={{ bg: deviceFilter === "sondas" ? "blue.700" : "blue.500" }}
-                                _active={{ bg: "blue.700" }}
-                            >
-                                Sondas
-                            </Button>
-                            <Button 
-                                onClick={() => setDeviceFilter(prev => prev === "manuais" ? null : "manuais")}
-                                bg={deviceFilter === "manuais" ? "blue.600" : "transparent"}
-                                color="white"
-                                _hover={{ bg: deviceFilter === "manuais" ? "blue.700" : "blue.500" }}
-                                _active={{ bg: "blue.700" }}
-                            >
-                                Pins Manuais
-                            </Button>
-                        </ButtonGroup>
+                        <Flex align="center" gap={2} wrap="wrap">
+                            <ButtonGroup size="sm" isAttached variant="outline" colorScheme="blue">
+                                <Button 
+                                    onClick={() => setDeviceFilter(prev => prev === "sondas" ? null : "sondas")}
+                                    bg={deviceFilter === "sondas" ? "blue.600" : "transparent"}
+                                    color="white"
+                                    _hover={{ bg: deviceFilter === "sondas" ? "blue.700" : "blue.500" }}
+                                    _active={{ bg: "blue.700" }}
+                                >
+                                    Sondas
+                                </Button>
+                                <Button 
+                                    onClick={() => {
+                                        setDeviceFilter((prev) => {
+                                            const next = prev === "manuais" ? null : "manuais";
+                                            if (next === "manuais") setOnlyActiveProbes(false);
+                                            return next;
+                                        });
+                                    }}
+                                    bg={deviceFilter === "manuais" ? "blue.600" : "transparent"}
+                                    color="white"
+                                    _hover={{ bg: deviceFilter === "manuais" ? "blue.700" : "blue.500" }}
+                                    _active={{ bg: "blue.700" }}
+                                >
+                                    Pins Manuais
+                                </Button>
+                            </ButtonGroup>
+
+                            <ActiveProbesFilterButton
+                                variant="dark"
+                                isActive={onlyActiveProbes}
+                                onToggle={handleToggleOnlyActiveProbes}
+                                activeCount={probeFilterStats.activeCount}
+                                totalCount={probeFilterStats.totalCount}
+                                manualCount={probeFilterStats.manualCount}
+                                genericProbeCount={probeFilterStats.genericProbeCount}
+                            />
+                        </Flex>
                     )}
                   </Flex>
 
@@ -1053,9 +1108,27 @@ export function Dashboard() {
                       color="white"
                       display="flex"
                       alignItems="center"
-                      gap={2}
+                      flexWrap="wrap"
+                      columnGap={2}
+                      rowGap={0.5}
                     >
-                      {selectedProbe.isManualProbe ? (selectedProbe.name || selectedProbe.esn) : (selectedProbe.esn || selectedProbe.name)}
+                      <Text as="span">
+                        {selectedProbe.name?.trim() || selectedProbe.esn}
+                      </Text>
+                      {!selectedProbe.isManualProbe &&
+                        selectedProbe.name?.trim() &&
+                        selectedProbe.esn &&
+                        selectedProbe.name.trim() !== selectedProbe.esn && (
+                          <Text
+                            as="span"
+                            fontSize="sm"
+                            fontWeight="medium"
+                            fontFamily="mono"
+                            color="gray.400"
+                          >
+                            {selectedProbe.esn}
+                          </Text>
+                        )}
                       <motion.div
                         animate={{ rotate: selectedProbe ? 0 : 180 }}
                         transition={{ duration: 0.4 }}
@@ -1068,6 +1141,8 @@ export function Dashboard() {
                   <MenuList
                     bg="gray.800"
                     borderColor="gray.600"
+                    minW="260px"
+                    maxW="360px"
                     maxH="300px"
                     overflowY="auto"
                     zIndex={10}
@@ -1081,40 +1156,54 @@ export function Dashboard() {
                       .map((probe) => {
                         const probeKey = probe.id;
                         const selectedKey = selectedProbe.isManualProbe ? selectedProbe.esn : selectedProbe.id;
+                        const isSelected = probeKey === selectedKey;
+                        const probeName = probe.name?.trim();
+                        const hasDistinctName = Boolean(probeName && probeName !== probe.esn);
+
                         return (
                           <MenuItem
                             key={probeKey}
                             onClick={() => handleProbeSelect(probeKey)}
-                            bg={
-                              probeKey === selectedKey
-                                ? COLORS.primary
-                                : "gray.800"
-                            }
+                            py={2}
+                            bg={isSelected ? COLORS.primary : "gray.800"}
                             color="white"
                             _hover={{
-                              bg:
-                                probeKey === selectedKey
-                                  ? COLORS.primaryDark
-                                  : "gray.700",
+                              bg: isSelected ? COLORS.primaryDark : "gray.700",
                             }}
                             _focus={{
-                              bg:
-                                probeKey === selectedKey
-                                  ? COLORS.primaryDark
-                                  : "gray.700",
+                              bg: isSelected ? COLORS.primaryDark : "gray.700",
                             }}
                           >
-                            <Flex align="center" gap={3} w="100%">
+                            <Flex align="center" gap={3} w="100%" minW={0}>
                               <Box
-                                w="12px"
-                                h="12px"
+                                w="10px"
+                                h="10px"
                                 borderRadius="full"
                                 bg={getStatusColor(probe.status)}
                                 flexShrink={0}
                               />
-                              <Text flex="1" isTruncated>
-                                {probe.esn}
-                              </Text>
+                              <Box flex="1" minW={0}>
+                                <Text
+                                  fontWeight="semibold"
+                                  fontSize="sm"
+                                  color="white"
+                                  lineHeight="short"
+                                  isTruncated
+                                >
+                                  {probeName || probe.esn}
+                                </Text>
+                                {hasDistinctName && (
+                                  <Text
+                                    fontSize="xs"
+                                    fontFamily="mono"
+                                    color={isSelected ? "whiteAlpha.800" : "gray.400"}
+                                    lineHeight="short"
+                                    isTruncated
+                                  >
+                                    {probe.esn}
+                                  </Text>
+                                )}
+                              </Box>
                             </Flex>
                           </MenuItem>
                         );
@@ -1215,6 +1304,8 @@ export function Dashboard() {
                               }
                               onConfigUpdate={() => loadData()}
                               selectedPeriod={selectedPeriod}
+                              customStartDate={customRange.start}
+                              customEndDate={customRange.end}
                               onPeriodChange={handlePeriodChange}
                               selectedDepthRef={
                                 selectedDepthRefs[selectedProbe.id] ?? null
@@ -1260,6 +1351,8 @@ export function Dashboard() {
                             showZones={true}
                             metric="temperature"
                             selectedPeriod={selectedPeriod}
+                            customStartDate={customRange.start}
+                            customEndDate={customRange.end}
                             onPeriodChange={handlePeriodChange}
                           />
                         ) : (

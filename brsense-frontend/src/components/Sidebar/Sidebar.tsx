@@ -13,22 +13,37 @@ import {
   MenuButton,
   MenuList,
   MenuItem,
+  useDisclosure,
 } from "@chakra-ui/react";
 import { useState, useMemo } from "react";
 import { useNavigate, Link as RouterLink, useLocation } from "react-router-dom";
+import { motion, useReducedMotion } from "framer-motion";
 import {
   MdMap,
   MdAgriculture,
   MdSensors,
+  MdDescription,
   MdSatelliteAlt,
   MdLogout,
   MdSettings,
+  MdNotificationsActive,
 } from "react-icons/md";
+import type { IconType } from "react-icons";
+import {
+  Map as MapIcon,
+  Radio as RadioIcon,
+  FileText as FileTextIcon,
+  Satellite as SatelliteIcon,
+  Bell as BellIcon,
+  Settings as SettingsIcon,
+  type LucideIcon,
+} from "lucide-react";
 
 import brsenseLogo from "../../assets/BRSense_logo.png";
 import copasulLogo from "../../assets/copasul_logo.jpeg";
 import { COLORS } from "../../colors/colors";
 import { parseJwt } from "../../services/auth";
+import { NotificationModal } from "../Notifications/NotificationModal";
 
 interface SidebarProps {
   organization?: boolean;
@@ -96,12 +111,15 @@ const SidebarContent = ({
   onItemClick,
   organization = true,
   isAdmin = false,
+  onOpenNotifications,
 }: SidebarProps & {
   isExpanded: boolean;
   onItemClick?: () => void;
+  onOpenNotifications?: () => void;
 }) => {
   const navigate = useNavigate();
   const location = useLocation();
+  const prefersReducedMotion = useReducedMotion();
 
   const userName = localStorage.getItem("user_name") || "Usuário";
 
@@ -117,15 +135,24 @@ const SidebarContent = ({
     { label: "Mapa", icon: MdMap, path: "/dashboard" },
     { label: "Fazendas", icon: MdAgriculture, path: "/farms" },
     { label: "Sondas", icon: MdSensors, path: "/probes" },
+    { label: "Relatórios", icon: MdDescription, path: "/reports" },
   ];
 
-  const navItems = isAdmin
-    ? [
-        ...baseNavItems,
-        { label: "Imagens NDVI", icon: MdSatelliteAlt, path: "/ndvi" },
-        { label: "Configurações", icon: MdSettings, path: "/settings" },
-      ]
-    : baseNavItems;
+  const navItems: Array<{
+    label: string;
+    icon: IconType;
+    path?: string;
+    onClick?: () => void;
+  }> = [
+    ...baseNavItems,
+    ...(isAdmin
+      ? [{ label: "Imagens NDVI", icon: MdSatelliteAlt, path: "/ndvi" }]
+      : []),
+    { label: "Alertas", icon: MdNotificationsActive, onClick: onOpenNotifications },
+    ...(isAdmin
+      ? [{ label: "Configurações", icon: MdSettings, path: "/settings" }]
+      : []),
+  ];
 
   return (
     <Flex direction="column" h="100%" justify="space-between">
@@ -179,6 +206,49 @@ const SidebarContent = ({
 
         <VStack mt={4} spacing={2} px={2} align="stretch">
           {navItems.map((item) => {
+            if (item.onClick) {
+              return (
+                <Tooltip
+                  key={item.label}
+                  label={item.label}
+                  isDisabled={isExpanded}
+                  placement="right"
+                >
+                  <Box
+                    as="button"
+                    type="button"
+                    w="100%"
+                    textAlign="left"
+                    onClick={() => {
+                      item.onClick?.();
+                      if (onItemClick) onItemClick();
+                    }}
+                    px={4}
+                    py={3}
+                    borderRadius="lg"
+                    bg="transparent"
+                    color="gray.400"
+                    _hover={{
+                      bg: "whiteAlpha.100",
+                      color: "white",
+                    }}
+                  >
+                    <HStack spacing={4}>
+                      <Icon as={item.icon} boxSize={6} flexShrink={0} />
+                      <Text
+                        fontWeight="medium"
+                        opacity={isExpanded ? 1 : 0}
+                        transition="opacity 0.2s"
+                        whiteSpace="nowrap"
+                      >
+                        {item.label}
+                      </Text>
+                    </HStack>
+                  </Box>
+                </Tooltip>
+              );
+            }
+
             const isActive = location.pathname === item.path;
             return (
               <Tooltip
@@ -189,19 +259,38 @@ const SidebarContent = ({
               >
                 <Box
                   as={RouterLink}
-                  to={item.path}
+                  to={item.path!}
                   onClick={onItemClick}
+                  position="relative"
                   px={4}
                   py={3}
                   borderRadius="lg"
-                  bg={isActive ? "#003d7a" : "transparent"}
+                  bg="transparent"
                   color={isActive ? "white" : "gray.400"}
+                  transition="color 0.2s ease"
                   _hover={{
-                    bg: isActive ? "#003d7a" : "whiteAlpha.100",
+                    bg: isActive ? "transparent" : "whiteAlpha.100",
                     color: "white",
                   }}
                 >
-                  <HStack spacing={4}>
+                  {isActive && (
+                    <motion.div
+                      layoutId="desktop-nav-pill"
+                      transition={
+                        prefersReducedMotion
+                          ? { duration: 0 }
+                          : { type: "spring", stiffness: 420, damping: 34 }
+                      }
+                      style={{
+                        position: "absolute",
+                        inset: 0,
+                        borderRadius: "8px",
+                        background: "#003d7a",
+                        zIndex: 0,
+                      }}
+                    />
+                  )}
+                  <HStack spacing={4} position="relative" zIndex={1}>
                     <Icon as={item.icon} boxSize={6} flexShrink={0} />
                     <Text
                       fontWeight="medium"
@@ -255,6 +344,17 @@ const SidebarContent = ({
             boxShadow="dark-lg"
             zIndex={1001}
           >
+            {onOpenNotifications && (
+              <MenuItem
+                icon={<MdNotificationsActive size={18} />}
+                onClick={onOpenNotifications}
+                bg="transparent"
+                color="gray.200"
+                _hover={{ bg: "whiteAlpha.100" }}
+              >
+                Meus Alertas
+              </MenuItem>
+            )}
             <MenuItem
               icon={<MdLogout size={18} />}
               onClick={handleLogout}
@@ -271,66 +371,118 @@ const SidebarContent = ({
   );
 };
 
-// NOVO COMPONENTE MOBILE: Barra inferior estilo Spotify
+// COMPONENTE MOBILE: Barra inferior moderna e minimalista
 const BottomNav = ({ isAdmin = false }: { isAdmin?: boolean }) => {
   const location = useLocation();
+  const prefersReducedMotion = useReducedMotion();
 
-  const baseItems = [
-    { label: "Mapa", icon: MdMap, path: "/dashboard" },
-    { label: "Sondas", icon: MdSensors, path: "/probes" },
+  const baseItems: Array<{
+    label: string;
+    icon: LucideIcon;
+    path: string;
+  }> = [
+    { label: "Mapa", icon: MapIcon, path: "/dashboard" },
+    { label: "Sondas", icon: RadioIcon, path: "/probes" },
+    { label: "Relatórios", icon: FileTextIcon, path: "/reports" },
   ];
 
-  const mobileItems = isAdmin
-    ? [
-        ...baseItems,
-        { label: "NDVI", icon: MdSatelliteAlt, path: "/ndvi" },
-        { label: "Config.", icon: MdSettings, path: "/settings" },
-      ]
-    : baseItems;
+  const mobileItems = [
+    ...baseItems,
+    ...(isAdmin ? [{ label: "NDVI", icon: SatelliteIcon, path: "/ndvi" }] : []),
+    { label: "Alertas", icon: BellIcon, path: "/alerts" },
+    ...(isAdmin ? [{ label: "Config.", icon: SettingsIcon, path: "/settings" }] : []),
+  ];
 
   return (
     <Flex
       as="nav"
-      display={{ base: "flex", md: "none" }} // Exibe apenas em telas mobile
+      aria-label="Navegação principal mobile"
+      display={{ base: "flex", md: "none" }}
       position="fixed"
       bottom="0"
       left="0"
       w="100%"
-      h="65px"
-      bg={COLORS.surface}
+      minH="65px"
+      h="calc(65px + env(safe-area-inset-bottom))"
+      px={2}
+      pt={1.5}
+      pb="calc(6px + env(safe-area-inset-bottom))"
+      bg="rgba(5, 11, 24, 0.86)"
+      backdropFilter="blur(18px)"
+      sx={{ WebkitBackdropFilter: "blur(18px)" }}
       borderTop="1px solid"
-      borderColor="#2D2D2D"
+      borderColor="whiteAlpha.100"
       zIndex={1000}
       justify="space-around"
       align="center"
-      pb="env(safe-area-inset-bottom)" // Adaptação nativa para iPhones
-      boxShadow="0 -4px 15px rgba(0, 0, 0, 0.4)"
+      boxShadow="0 -8px 28px rgba(0, 0, 0, 0.38)"
     >
       {mobileItems.map((item) => {
         const isActive = location.pathname === item.path;
+        const ItemIcon = item.icon;
         return (
           <VStack
             key={item.path}
             as={RouterLink}
             to={item.path}
-            spacing={1}
+            aria-current={isActive ? "page" : undefined}
+            spacing={0.5}
             flex={1}
             justify="center"
             align="center"
             h="100%"
+            borderRadius="xl"
             color={isActive ? "white" : "gray.500"}
-            _hover={{ textDecoration: "none" }}
+            transition="transform 0.15s ease, color 0.2s ease"
+            _hover={{ textDecoration: "none", color: isActive ? "white" : "gray.300" }}
+            _active={{ transform: "scale(0.92)" }}
+            _focusVisible={{
+              outline: "2px solid #53a6ea",
+              outlineOffset: "-2px",
+            }}
           >
-            <Icon
-              as={item.icon}
-              boxSize={6}
-              color={isActive ? "blue.400" : "gray.500"}
-              transition="color 0.2s ease-in-out"
-            />
+            <Flex
+              position="relative"
+              align="center"
+              justify="center"
+              w="44px"
+              h="28px"
+              borderRadius="full"
+              color={isActive ? "#53a6ea" : "gray.500"}
+              transition="color 0.2s ease"
+            >
+              {isActive && (
+                <motion.div
+                  layoutId="mobile-nav-pill"
+                  transition={
+                    prefersReducedMotion
+                      ? { duration: 0 }
+                      : { type: "spring", stiffness: 420, damping: 32 }
+                  }
+                  style={{
+                    position: "absolute",
+                    inset: 0,
+                    borderRadius: "9999px",
+                    background: "rgba(83, 166, 234, 0.18)",
+                    zIndex: 0,
+                  }}
+                />
+              )}
+              <Box position="relative" zIndex={1} display="flex" alignItems="center" justifyContent="center">
+                <ItemIcon
+                  size={19}
+                  strokeWidth={isActive ? 2.2 : 1.7}
+                  aria-hidden="true"
+                />
+              </Box>
+            </Flex>
             <Text
               fontSize="10px"
-              fontWeight={isActive ? "bold" : "medium"}
-              transition="all 0.2s ease-in-out"
+              letterSpacing="0.02em"
+              fontWeight={isActive ? "semibold" : "normal"}
+              color={isActive ? "white" : "gray.500"}
+              transition="color 0.2s ease"
+              lineHeight="1.2"
             >
               {item.label}
             </Text>
@@ -344,6 +496,7 @@ const BottomNav = ({ isAdmin = false }: { isAdmin?: boolean }) => {
 export function Sidebar({ organization = true }) {
   const [isHovered, setIsHovered] = useState(false);
   const isAdmin = useMemo(() => isUserAdmin(), []);
+  const notifModal = useDisclosure();
 
   return (
     <>
@@ -369,11 +522,15 @@ export function Sidebar({ organization = true }) {
           isExpanded={isHovered}
           organization={organization}
           isAdmin={isAdmin}
+          onOpenNotifications={notifModal.onOpen}
         />
       </Box>
 
       {/* 2. VISÃO MOBILE (Navegação Inferior) */}
       <BottomNav isAdmin={isAdmin} />
+
+      {/* Modal Global de Notificações (Desktop) */}
+      <NotificationModal isOpen={notifModal.isOpen} onClose={notifModal.onClose} />
     </>
   );
 }

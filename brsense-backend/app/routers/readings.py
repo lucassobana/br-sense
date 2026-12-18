@@ -11,6 +11,11 @@ from app.models.reading import Reading
 from app.models.device import Device
 from app.models.request_log import RequestLog
 from app.services.location_history import get_location_history_from_logs
+from app.services.reading_filters import (
+    apply_moisture_spike_filter_to_dicts,
+    get_initial_valid_moisture_by_depth,
+    has_moisture_spike_rules,
+)
 from app.services.weather_service import generate_weekly_report
 
 router = APIRouter()
@@ -79,7 +84,7 @@ def get_device_history(
         query = query.limit(10000)
 
     # 2. Executa a primeira tentativa
-    readings = query.order_by(Reading.timestamp.asc()).all()
+    readings = query.order_by(Reading.timestamp.asc(), Reading.id.asc()).all()
 
     # --- NOVA CONDIÇÃO DE FALLBACK PARA SONDAS INATIVAS ---
     # Se o frontend pediu um período, mas a sonda não enviou nada nesse intervalo:
@@ -113,7 +118,7 @@ def get_device_history(
             if reading_type:
                 fallback_query = fallback_query.filter(Reading.reading_type == reading_type)
                 
-            readings = fallback_query.order_by(Reading.timestamp.asc()).all()
+            readings = fallback_query.order_by(Reading.timestamp.asc(), Reading.id.asc()).all()
             
             # Atualiza start_date e end_date para que o location_history logo abaixo
             # também busque as localizações dessa janela antiga, e não da atual vazia
@@ -137,6 +142,19 @@ def get_device_history(
         }
         for r in readings
     ]
+
+    if reading_history and has_moisture_spike_rules(device.esn):
+        initial_valid = get_initial_valid_moisture_by_depth(
+            db=db,
+            device_id=device.id,
+            esn=device.esn,
+            before_timestamp=reading_history[0]["timestamp"],
+        )
+        reading_history = apply_moisture_spike_filter_to_dicts(
+            reading_history,
+            esn=device.esn,
+            initial_valid_by_depth=initial_valid,
+        )
 
     # Injeção de Logs de Localização Condicional
     # Usa ".append()" direto na lista, evitando sobrescrever as profundidades

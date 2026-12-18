@@ -47,6 +47,7 @@ import {
     MdLayers
 } from 'react-icons/md';
 import { COLORS, DEPTH_COLORS } from '../../colors/colors';
+import { MOISTURE_ZONE_COLORS } from '../../utils/probeStatus';
 import { MoistureRangeModal } from '../MoistureRangeModal/MoistureRangeModal';
 import { updateDeviceConfig } from '../../services/api';
 import { parseJwt } from '../../services/auth';
@@ -101,6 +102,8 @@ interface ChartProps {
     intensity?: number;
     onConfigUpdate?: () => void;
     selectedPeriod?: TimeRange;
+    customStartDate?: string;
+    customEndDate?: string;
     onPeriodChange?: (period: TimeRange, startDate?: string, endDate?: string) => void;
     selectedDepthRef?: number | null;
     onSelectDepthRef?: (depth: number | null) => void;
@@ -135,11 +138,10 @@ const downsampleData = <T extends ChartDataPoint>(items: T[], maxPoints: number)
             }
         });
 
-        const chunkRains = chunk.map(item => Number(item.precipitacao) || 0);
-        const maxRain = Math.max(...chunkRains);
+        const totalRain = chunk.reduce((acc, item) => acc + (Number(item.precipitacao) || 0), 0);
 
-        if (maxRain > 0) {
-            mp.precipitacao = maxRain;
+        if (totalRain > 0) {
+            mp.precipitacao = totalRain;
         } else {
             delete mp.precipitacao;
         }
@@ -166,6 +168,8 @@ export function SoilMoistureChart({
     initialV3,
     intensity,
     selectedPeriod = '24h',
+    customStartDate,
+    customEndDate,
     onPeriodChange,
     selectedDepthRef,
     onSelectDepthRef
@@ -188,12 +192,34 @@ export function SoilMoistureChart({
     }, [metric, cultura, dap, title]);
 
     // Estados reais usados pelo gráfico para filtrar
-    const [startDate, setStartDate] = useState('');
-    const [endDate, setEndDate] = useState('');
+    const [startDate, setStartDate] = useState(
+        selectedPeriod === 'Personalizado' ? (customStartDate ?? '') : ''
+    );
+    const [endDate, setEndDate] = useState(
+        selectedPeriod === 'Personalizado' ? (customEndDate ?? '') : ''
+    );
     
     // Estados temporários usados apenas nos inputs do Popover (evita recarregamento)
-    const [tempStartDate, setTempStartDate] = useState('');
-    const [tempEndDate, setTempEndDate] = useState('');
+    const [tempStartDate, setTempStartDate] = useState(
+        selectedPeriod === 'Personalizado' ? (customStartDate ?? '') : ''
+    );
+    const [tempEndDate, setTempEndDate] = useState(
+        selectedPeriod === 'Personalizado' ? (customEndDate ?? '') : ''
+    );
+
+    useEffect(() => {
+        if (selectedPeriod === 'Personalizado' && customStartDate && customEndDate) {
+            setStartDate(customStartDate);
+            setEndDate(customEndDate);
+            setTempStartDate(customStartDate);
+            setTempEndDate(customEndDate);
+        } else if (selectedPeriod !== 'Personalizado') {
+            setStartDate('');
+            setEndDate('');
+            setTempStartDate('');
+            setTempEndDate('');
+        }
+    }, [selectedPeriod, customStartDate, customEndDate]);
 
     const [refAreaLeft, setRefAreaLeft] = useState<string | null>(null);
     const [refAreaRight, setRefAreaRight] = useState<string | null>(null);
@@ -347,18 +373,28 @@ export function SoilMoistureChart({
         const useHourly = true;
 
         if (startDate && endDate) {
-            const startObj = new Date(startDate);
-            startObj.setHours(0, 0, 0, 0);
+            const [sYear, sMonth, sDay] = startDate.split('-').map(Number);
+            const startObj = sYear && sMonth && sDay
+                ? new Date(sYear, sMonth - 1, sDay, 0, 0, 0, 0)
+                : new Date(startDate);
 
-            const endObj = new Date(endDate);
-            endObj.setHours(23, 59, 59, 999);
+            const [eYear, eMonth, eDay] = endDate.split('-').map(Number);
+            const endObj = eYear && eMonth && eDay
+                ? new Date(eYear, eMonth - 1, eDay, 23, 59, 59, 999)
+                : new Date(endDate);
+            if (!(eYear && eMonth && eDay)) {
+                endObj.setHours(23, 59, 59, 999);
+            }
 
             const startTime = startObj.getTime();
             const endTime = endObj.getTime();
 
-            filteredData = data.filter(item => {
-                const t = new Date(item.timestamp).getTime();
-                return t >= startTime && t <= endTime;
+            filteredData = filteredData.filter(item => {
+                const utcStr = item.timestamp.includes('Z') || item.timestamp.includes('+')
+                    ? item.timestamp
+                    : `${item.timestamp}Z`;
+                const t = new Date(utcStr).getTime();
+                return !isNaN(t) && t >= startTime && t <= endTime;
             });
         }
 
@@ -453,7 +489,7 @@ export function SoilMoistureChart({
                 }
             });
             
-            if (maxIdx !== -1 && sum >= 0.2) {
+            if (maxIdx !== -1 && sum > 0) {
                 sampledChartData[maxIdx].displayRainLabel = sum;
                 
                 if (lastClusterIndex !== -1 && (maxIdx - lastClusterIndex) < (dynamicGap * 2)) {
@@ -1659,9 +1695,9 @@ export function SoilMoistureChart({
                                 );
                                 return (
                                     <>
-                                        <linearGradient id={`zone-1-${gradSuffix}`} x1="0" y1="1" x2="0" y2="0">{renderStops("#E53E3E", "#D69E2E")}</linearGradient>
-                                        <linearGradient id={`zone-2-${gradSuffix}`} x1="0" y1="1" x2="0" y2="0">{renderStops("#D69E2E", "#38A169")}</linearGradient>
-                                        <linearGradient id={`zone-3-${gradSuffix}`} x1="0" y1="1" x2="0" y2="0">{renderStops("#38A169", "#3182CE")}</linearGradient>
+                                        <linearGradient id={`zone-1-${gradSuffix}`} x1="0" y1="1" x2="0" y2="0">{renderStops(MOISTURE_ZONE_COLORS.critical, MOISTURE_ZONE_COLORS.alert)}</linearGradient>
+                                        <linearGradient id={`zone-2-${gradSuffix}`} x1="0" y1="1" x2="0" y2="0">{renderStops(MOISTURE_ZONE_COLORS.alert, MOISTURE_ZONE_COLORS.ok)}</linearGradient>
+                                        <linearGradient id={`zone-3-${gradSuffix}`} x1="0" y1="1" x2="0" y2="0">{renderStops(MOISTURE_ZONE_COLORS.ok, MOISTURE_ZONE_COLORS.saturated)}</linearGradient>
                                         <linearGradient id="temp-zone" x1="0" y1="1" x2="0" y2="0">
                                             <stop offset="0%" stopColor="#7da3c9" />
                                             <stop offset="100%" stopColor="#003D7A" />
@@ -1706,7 +1742,7 @@ export function SoilMoistureChart({
                                 {renderZone(0, rangeSettings.v1, `url(#zone-1-${gradSuffix})`, "z-critico")}
                                 {renderZone(rangeSettings.v1, rangeSettings.v2, `url(#zone-2-${gradSuffix})`, "z-alerta")}
                                 {renderZone(rangeSettings.v2, rangeSettings.v3, `url(#zone-3-${gradSuffix})`, "z-ideal")}
-                                {renderZone(rangeSettings.v3, 100, "#3182CE", "z-saturado")}
+                                {renderZone(rangeSettings.v3, 100, MOISTURE_ZONE_COLORS.saturated, "z-saturado")}
                             </>
                         )}
 

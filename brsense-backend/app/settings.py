@@ -86,6 +86,20 @@ class Settings(BaseSettings):
     TEMP_MIN_C: float = 0.0
     TEMP_MAX_C: float = 50.0
 
+    # ---- Web Push (VAPID) ----
+    VAPID_PUBLIC_KEY: str = os.getenv(
+        "VAPID_PUBLIC_KEY",
+        "BCXUh0pix2O43qJIPR4Adl-usSOmOb35g4U00aguJ-fKXPzs_aN-6nRxF9LIl1xsqVJflH_uKh-QtflFDZM2QEo"
+    )
+    VAPID_PRIVATE_KEY: str = os.getenv(
+        "VAPID_PRIVATE_KEY",
+        "jLYEMX625HnHSn_lQ0vBo3-tEQ8RRcul9YLRIAuY454"
+    )
+    VAPID_CLAIMS_SUB: str = os.getenv(
+        "VAPID_CLAIMS_SUB",
+        "mailto:admin@brsense.com.br"
+    )
+
 
 @lru_cache(maxsize=1)
 def get_settings() -> Settings:

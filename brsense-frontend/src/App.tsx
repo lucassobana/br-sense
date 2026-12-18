@@ -8,6 +8,8 @@ import { ProtectedRoute } from "./components/ProtectedRoute/ProtectedRoute";
 import { Settings } from "./pages/Settings";
 import { Lading } from "./pages/Lading";
 import { NdviPage } from "./pages/NdviPage";
+import { AlertsPage } from "./pages/AlertsPage";
+import { ReportsPage } from "./pages/ReportsPage";
 
 function RootRedirect() {
   const isPWA =
@@ -26,56 +28,22 @@ export function App() {
     <Routes>
       <Route path="/" element={<RootRedirect />} />
 
+      {/* Layout persistente para manter animações fluidas na Sidebar e entre páginas */}
       <Route
-        path="/dashboard"
         element={
           <ProtectedRoute>
-            <Layout>
-              <Dashboard />
-            </Layout>
+            <Layout />
           </ProtectedRoute>
         }
-      />
-      <Route
-        path="/farms"
-        element={
-          <ProtectedRoute>
-            <Layout>
-              <MyFarms />
-            </Layout>
-          </ProtectedRoute>
-        }
-      />
-      <Route
-        path="/probes"
-        element={
-          <ProtectedRoute>
-            <Layout>
-              <MyProbes />
-            </Layout>
-          </ProtectedRoute>
-        }
-      />
-      <Route
-        path="/ndvi"
-        element={
-          <ProtectedRoute>
-            <Layout>
-              <NdviPage />
-            </Layout>
-          </ProtectedRoute>
-        }
-      />
-      <Route
-        path="/settings"
-        element={
-          <ProtectedRoute>
-            <Layout>
-              <Settings />
-            </Layout>
-          </ProtectedRoute>
-        }
-      />
+      >
+        <Route path="/dashboard" element={<Dashboard />} />
+        <Route path="/farms" element={<MyFarms />} />
+        <Route path="/probes" element={<MyProbes />} />
+        <Route path="/reports" element={<ReportsPage />} />
+        <Route path="/ndvi" element={<NdviPage />} />
+        <Route path="/alerts" element={<AlertsPage />} />
+        <Route path="/settings" element={<Settings />} />
+      </Route>
 
       <Route path="/login" element={<Login />} />
       <Route path="/page" element={<Lading />} />

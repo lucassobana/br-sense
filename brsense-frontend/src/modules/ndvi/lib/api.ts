@@ -29,8 +29,11 @@ export function createHttpNdviApi(baseUrl = "/api/ndvi"): NdviApi {
     : `${apiHost}${baseUrl.startsWith("/") ? "" : "/"}${baseUrl}`.replace(/\/+$/, "");
 
   return {
-    async listScenes(area: NdviArea, signal?: AbortSignal): Promise<NdviScene[]> {
+    async listScenes(area: NdviArea, signal?: AbortSignal, days?: number): Promise<NdviScene[]> {
       const url = new URL(`${root}/areas/${encodeURIComponent(area.id)}/scenes`, window.location.origin);
+      if (days && Number.isFinite(days)) {
+        url.searchParams.set("days", String(Math.min(180, Math.max(1, Math.round(days)))));
+      }
       if (area.geometry) {
         url.searchParams.set("geom_json", JSON.stringify(area.geometry));
       }
@@ -55,6 +58,7 @@ export function createHttpNdviApi(baseUrl = "/api/ndvi"): NdviApi {
           },
           body: JSON.stringify({
             geometry: area.geometry,
+            acquiredAt: scene.acquiredAt,
           }),
           signal,
         },

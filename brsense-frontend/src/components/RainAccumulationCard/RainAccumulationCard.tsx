@@ -38,6 +38,36 @@ interface RainAccumulationCardProps {
   esn?: string;
 }
 
+const parseUtcTimestamp = (ts: string): Date => {
+  const hasTz = ts.includes("Z") || /[+-]\d{2}:?\d{2}$/.test(ts);
+  return new Date(hasTz ? ts : `${ts}Z`);
+};
+
+const parseLocalYmd = (ymd: string, endOfDay = false): Date => {
+  const [year, month, day] = ymd.split("-").map(Number);
+  if (!year || !month || !day) return new Date(ymd);
+  return endOfDay
+    ? new Date(year, month - 1, day, 23, 59, 59, 999)
+    : new Date(year, month - 1, day, 0, 0, 0, 0);
+};
+
+const formatYmdBr = (ymd: string): string => {
+  const parts = ymd.split("-");
+  if (parts.length === 3) {
+    return `${parts[2]}/${parts[1]}/${parts[0]}`;
+  }
+  return ymd;
+};
+
+const LAST_RAIN_FORMATTER = new Intl.DateTimeFormat("pt-BR", {
+  timeZone: "America/Sao_Paulo",
+  day: "2-digit",
+  month: "2-digit",
+  year: "numeric",
+  hour: "2-digit",
+  minute: "2-digit",
+});
+
 const FilterButton = ({
   label,
   value,
@@ -88,6 +118,8 @@ export function RainAccumulationCard({
   useEffect(() => {
     if (!esn) return;
 
+    let cancelled = false;
+
     const fetchRainData = async () => {
       setIsFetching(true);
       try {
@@ -95,13 +127,8 @@ export function RainAccumulationCard({
         let finalEnd: string | undefined;
 
         if (period === "Personalizado" && startDate && endDate) {
-          const startObj = new Date(startDate);
-          startObj.setHours(0, 0, 0, 0);
-          finalStart = startObj.toISOString();
-
-          const endObj = new Date(endDate);
-          endObj.setHours(23, 59, 59, 999);
-          finalEnd = endObj.toISOString();
+          finalStart = parseLocalYmd(startDate, false).toISOString();
+          finalEnd = parseLocalYmd(endDate, true).toISOString();
         } else if (period !== "Personalizado") {
           const now = new Date();
           const target = new Date(now);
@@ -115,8 +142,8 @@ export function RainAccumulationCard({
           finalStart = target.toISOString();
           finalEnd = now.toISOString();
         } else {
-           setIsFetching(false);
-           return;
+          if (!cancelled) setIsFetching(false);
+          return;
         }
 
         const history = await getDeviceHistory(esn, {
@@ -125,15 +152,27 @@ export function RainAccumulationCard({
           limit: 500000,
         });
 
-        setFetchedReadings(history.map(r => ({ timestamp: r.timestamp, rain_cm: r.rain_cm })));
+        if (cancelled) return;
+
+        setFetchedReadings(
+          history.map((r) => ({ timestamp: r.timestamp, rain_cm: r.rain_cm }))
+        );
       } catch (error) {
-        console.error("Erro ao carregar dados de chuva", error);
+        if (!cancelled) {
+          console.error("Erro ao carregar dados de chuva", error);
+        }
       } finally {
-        setIsFetching(false);
+        if (!cancelled) {
+          setIsFetching(false);
+        }
       }
     };
 
     fetchRainData();
+
+    return () => {
+      cancelled = true;
+    };
   }, [esn, period, startDate, endDate]);
 
   const activeReadings = esn ? fetchedReadings : initialReadings;
@@ -148,28 +187,24 @@ export function RainAccumulationCard({
 
   const { totalRain, lastRainDate } = useMemo(() => {
     if (!activeReadings || activeReadings.length === 0) {
-      return { totalRain: 0, lastRainDate: null, lastRainVolume: 0 };
+      return { totalRain: 0, lastRainDate: null as Date | null };
     }
 
     let filteredReadings = activeReadings;
 
     if (period === "Personalizado" && startDate && endDate) {
-      const startObj = new Date(startDate);
-      startObj.setHours(0, 0, 0, 0);
+      const sTime = parseLocalYmd(startDate, false).getTime();
+      const eTime = parseLocalYmd(endDate, true).getTime();
 
-      const endObj = new Date(endDate);
-      endObj.setHours(23, 59, 59, 999);
-
-      const sTime = startObj.getTime();
-      const eTime = endObj.getTime();
-
-      filteredReadings = activeReadings.filter(r => {
-        const t = new Date(r.timestamp).getTime();
-        return t >= sTime && t <= eTime;
+      filteredReadings = activeReadings.filter((r) => {
+        const t = parseUtcTimestamp(r.timestamp).getTime();
+        return !isNaN(t) && t >= sTime && t <= eTime;
       });
-
-    } else if (period !== "Personalizado") {
-      const now = new Date().getTime();
+    } else if (!esn && period !== "Personalizado") {
+      // Quando não há busca própria por ESN, filtra localmente sobre initialReadings
+      // usando timestamps UTC normalizados. Quando há ESN, o backend já retorna a janela
+      // exata (inclusive fallback de sondas inativas, alinhado ao gráfico).
+      const now = Date.now();
       const periodOffsets: Record<Exclude<RainPeriod, "Personalizado">, number> = {
         "1h": 60 * 60 * 1000,
         "24h": 24 * 60 * 60 * 1000,
@@ -180,14 +215,15 @@ export function RainAccumulationCard({
 
       const startTime = now - periodOffsets[period as Exclude<RainPeriod, "Personalizado">];
 
-      filteredReadings = activeReadings.filter(
-        (r) => new Date(r.timestamp).getTime() >= startTime,
-      );
+      filteredReadings = activeReadings.filter((r) => {
+        const t = parseUtcTimestamp(r.timestamp).getTime();
+        return !isNaN(t) && t >= startTime;
+      });
     }
 
     let accRain = 0;
-    let latestRainEvent: RainReadingData | null = null;
-    let latestRainTime = 0;
+    let latestRainDate: Date | null = null;
+    let latestRainTime = -Infinity;
     const processedTimestamps = new Set<string>();
 
     filteredReadings.forEach((reading) => {
@@ -197,23 +233,20 @@ export function RainAccumulationCard({
           processedTimestamps.add(reading.timestamp);
         }
 
-        const tTime = new Date(reading.timestamp).getTime();
-        if (tTime > latestRainTime) {
+        const parsedDate = parseUtcTimestamp(reading.timestamp);
+        const tTime = parsedDate.getTime();
+        if (!isNaN(tTime) && tTime > latestRainTime) {
           latestRainTime = tTime;
-          latestRainEvent = reading;
+          latestRainDate = parsedDate;
         }
       }
     });
 
-    const finalEvent = latestRainEvent as RainReadingData | null;
-
     return {
       totalRain: accRain,
-      lastRainDate: finalEvent?.timestamp
-        ? new Date(finalEvent.timestamp)
-        : null,
+      lastRainDate: latestRainDate,
     };
-  }, [activeReadings, period, startDate, endDate]);
+  }, [activeReadings, esn, period, startDate, endDate]);
 
   return (
     <Box
@@ -251,8 +284,8 @@ export function RainAccumulationCard({
               </Text>
             </HStack>
             <Text color="gray.400" fontSize="xs">
-              {period === "Personalizado" && startDate && endDate 
-                ? `${new Date(startDate).toLocaleDateString('pt-BR')} até ${new Date(endDate).toLocaleDateString('pt-BR')}`
+              {period === "Personalizado" && startDate && endDate
+                ? `${formatYmdBr(startDate)} até ${formatYmdBr(endDate)}`
                 : "Acumulado do período"
               }
             </Text>
@@ -283,8 +316,8 @@ export function RainAccumulationCard({
 
           <Popover placement="bottom-end" isLazy isOpen={isOpen} onOpen={onOpen} onClose={onClose} closeOnBlur={false}>
             <PopoverTrigger>
-              <Button 
-                size="xs" 
+              <Button
+                size="xs"
                 height="26px"
                 variant={period === "Personalizado" ? "solid" : "ghost"}
                 colorScheme="blue"
@@ -297,13 +330,13 @@ export function RainAccumulationCard({
                 <Icon as={MdDateRange} />
               </Button>
             </PopoverTrigger>
-            <PopoverContent 
-              bg="gray.800" 
-              borderColor="gray.600" 
-              p={3} 
+            <PopoverContent
+              bg="gray.800"
+              borderColor="gray.600"
+              p={3}
               w={{ base: "280px", md: "auto" }}
               maxW="95vw"
-              boxShadow="xl" 
+              boxShadow="xl"
               zIndex={2000}
             >
               <PopoverArrow bg="gray.800" />
@@ -311,10 +344,10 @@ export function RainAccumulationCard({
                 <VStack spacing={3} align="stretch">
                   <FormControl>
                     <FormLabel fontSize="xs" color="gray.400" mb={1}>Data Inicial</FormLabel>
-                    <Input 
-                        size="xs" 
-                        type="date" 
-                        value={tempStartDate} 
+                    <Input
+                        size="xs"
+                        type="date"
+                        value={tempStartDate}
                         onClick={(e) => {
                           try {
                             if ('showPicker' in HTMLInputElement.prototype) {
@@ -337,17 +370,17 @@ export function RainAccumulationCard({
                               }
                             }, 50);
                           }
-                        }} 
+                        }}
                         color="white"
                     />
                   </FormControl>
                   <FormControl>
                     <FormLabel fontSize="xs" color="gray.400" mb={1}>Data Final</FormLabel>
-                    <Input 
+                    <Input
                         ref={endDateRef}
-                        size="xs" 
-                        type="date" 
-                        value={tempEndDate} 
+                        size="xs"
+                        type="date"
+                        value={tempEndDate}
                         onClick={(e) => {
                           try {
                             if ('showPicker' in HTMLInputElement.prototype) {
@@ -355,14 +388,14 @@ export function RainAccumulationCard({
                             }
                           } catch (e) { console.debug(e); }
                         }}
-                        onChange={(e) => setTempEndDate(e.target.value)} 
+                        onChange={(e) => setTempEndDate(e.target.value)}
                         color="white"
                     />
                   </FormControl>
-                  <Button 
-                    size="xs" 
-                    colorScheme="blue" 
-                    onClick={handleApplyFilters} 
+                  <Button
+                    size="xs"
+                    colorScheme="blue"
+                    onClick={handleApplyFilters}
                     isDisabled={!tempStartDate || !tempEndDate}
                   >
                     Aplicar filtros
@@ -407,15 +440,7 @@ export function RainAccumulationCard({
               <Text fontSize="xs">Última chuva:</Text>
               <HStack spacing={1}>
                 <Text fontSize="xs" color="white" fontWeight="medium">
-                  {new Date(
-                    lastRainDate.getTime() - 3 * 60 * 60 * 1000,
-                  ).toLocaleDateString("pt-BR", {
-                    day: "2-digit",
-                    month: "2-digit",
-                    year: "numeric",
-                    hour: "2-digit",
-                    minute: "2-digit",
-                  })}
+                  {LAST_RAIN_FORMATTER.format(lastRainDate)}
                 </Text>
               </HStack>
             </HStack>

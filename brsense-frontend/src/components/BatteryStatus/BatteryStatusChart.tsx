@@ -754,19 +754,20 @@ export function BatteryStatusChart({
 
             <YAxis yAxisId="loc" orientation="right" hide domain={[0, 1.05]} width={0} />
 
-            {/* Eixo Y direito exclusivo para Bateria — range fixo 5 V a 13 V */}
+            {/* Eixo Y direito exclusivo para Bateria — range fixo 9 V a 12.5 V */}
             <YAxis
               yAxisId="battery"
               orientation="right"
               hide={!visibleSeries.battery}
-              domain={[5, 13]}
+              domain={[9, 12.5]}
+              ticks={[9, 10, 11, 12, 12.5]}
+              allowDecimals
               allowDataOverflow
-              tickCount={5}
-              tickFormatter={(val) => `${val}V`}
+              tickFormatter={(val) => `${Number(val).toFixed(1)}V`}
               tick={{ fill: "#FFFFFF", fontSize: isMobileViewport ? 9 : 11 }}
               axisLine={{ stroke: "rgba(255,255,255,0.35)" }}
               tickLine={{ stroke: "rgba(255,255,255,0.35)" }}
-              width={isMobileViewport ? 26 : 32}
+              width={isMobileViewport ? 38 : 46}
             />
 
             <ChartTooltip
