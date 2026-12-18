@@ -22,6 +22,7 @@ import { ManualProbeCard } from '../ProbeCard/ManualProbeCard';
 import { KmlLayersControl } from './KmlLayersControl';
 import { KmlUploadModal } from './KmlUploadModal';
 import { NdviLayersControl } from './NdviLayersControl';
+import { ActiveProbesFilterButton } from './ActiveProbesFilterButton';
 import { getNdviAreas, saveMapLayersVisibility } from '../../services/api';
 import {
     NdviMapOverlay,
@@ -173,6 +174,11 @@ interface DisplayMapPoint extends MapPoint {
     displayLng: number;
     isDisplaced: boolean;
 }
+
+const isManualPinPoint = (point: MapPoint): boolean => Boolean(point.isManualProbe);
+
+const isActiveProbePoint = (point: MapPoint): boolean =>
+    !isManualPinPoint(point) && (point.esn ?? '').trim().startsWith('0-50');
 
 interface SatelliteMapProps {
     points: MapPoint[];
@@ -746,6 +752,7 @@ export const SatelliteMap: React.FC<SatelliteMapProps> = ({
     const [showRain, setShowRain] = useState<boolean>(true);
     const [showRadar, setShowRadar] = useState<boolean>(false);
     const [rainPeriod, setRainPeriod] = useState<RainPeriod>('24h'); // Padrão: 24h
+    const [onlyActiveProbes, setOnlyActiveProbes] = useState<boolean>(false);
     const [showNdvi, setShowNdvi] = useState<boolean>(false);
     const [selectedNdviAreaId, setSelectedNdviAreaId] = useState<string>('');
     const [selectedNdviSceneId, setSelectedNdviSceneId] = useState<string>('');
@@ -930,10 +937,50 @@ export const SatelliteMap: React.FC<SatelliteMapProps> = ({
         return false;
     });
 
-    // --- Dispersão de Pontos ---
+    // --- Filtragem de Sondas Ativas (Admin) e Dispersão de Pontos ---
+    const pointCounts = useMemo(() => {
+        let manualCount = 0;
+        let genericProbeCount = 0;
+        let activeCount = 0;
+
+        for (const p of points) {
+            if (isManualPinPoint(p)) {
+                manualCount += 1;
+            } else if (isActiveProbePoint(p)) {
+                activeCount += 1;
+            } else {
+                genericProbeCount += 1;
+            }
+        }
+
+        return {
+            totalCount: points.length,
+            manualCount,
+            genericProbeCount,
+            activeCount,
+        };
+    }, [points]);
+
+    const isActiveProbesFilterApplied = isAdmin && onlyActiveProbes;
+
+    const visiblePoints = useMemo(() => {
+        if (!isActiveProbesFilterApplied) return points;
+        return points.filter(isActiveProbePoint);
+    }, [points, isActiveProbesFilterApplied]);
+
+    const handleToggleOnlyActiveProbes = () => {
+        setOnlyActiveProbes((prev) => {
+            const next = !prev;
+            if (next && selectedPoint && !isActiveProbePoint(selectedPoint)) {
+                setSelectedPoint(null);
+            }
+            return next;
+        });
+    };
+
     const processedPoints = useMemo(() => {
         const grouped: Record<string, MapPoint[]> = {};
-        points.forEach(p => {
+        visiblePoints.forEach(p => {
             const safeLat = p.lat != null && Number.isFinite(Number(p.lat)) ? Number(p.lat) : -15.793889;
             const safeLng = p.lng != null && Number.isFinite(Number(p.lng)) ? Number(p.lng) : -47.882778;
             const normalizedPoint = { ...p, lat: safeLat, lng: safeLng };
@@ -969,7 +1016,7 @@ export const SatelliteMap: React.FC<SatelliteMapProps> = ({
             }
         });
         return result;
-    }, [points]);
+    }, [visiblePoints]);
 
     const probeLimitsById = useMemo(() => {
         const map = new Map<string, DisplayMapPoint>();
@@ -1311,26 +1358,34 @@ export const SatelliteMap: React.FC<SatelliteMapProps> = ({
                 })}
             </MapContainer>
 
-            {/* --- CONTROLES DE PROFUNDIDADE, CHUVA E NDVI (Fora do MapContainer para evitar drag do Leaflet) --- */}
-            <Box
-                ref={stopLeafletEvents}
-                onMouseDown={(e) => e.stopPropagation()}
-                onPointerDown={(e) => e.stopPropagation()}
-                onTouchStart={(e) => e.stopPropagation()}
-                onClick={(e) => e.stopPropagation()}
-                onDoubleClick={(e) => e.stopPropagation()}
+            {/* --- CONTROLES DE PROFUNDIDADE, CHUVA, NDVI E FILTRO ADMIN (Fora do MapContainer para evitar drag do Leaflet) --- */}
+            <Flex
                 position="absolute"
                 top="10px"
                 left={{ base: "8px", md: "50px" }}
                 right={{ md: "auto" }}
                 maxW={{ base: "calc(100vw - 64px)", md: "calc(100vw - 120px)" }}
                 zIndex={1000}
-                bg="rgba(255, 255, 255, 0.95)"
-                backdropFilter="blur(5px)"
-                borderRadius="lg"
-                boxShadow="lg"
-                p={{ base: 1.5, md: 1.5 }}
+                direction="row"
+                align="flex-start"
+                flexWrap="wrap"
+                gap={2}
+                pointerEvents="none"
             >
+                <Box
+                    ref={stopLeafletEvents}
+                    pointerEvents="auto"
+                    onMouseDown={(e) => e.stopPropagation()}
+                    onPointerDown={(e) => e.stopPropagation()}
+                    onTouchStart={(e) => e.stopPropagation()}
+                    onClick={(e) => e.stopPropagation()}
+                    onDoubleClick={(e) => e.stopPropagation()}
+                    bg="rgba(255, 255, 255, 0.95)"
+                    backdropFilter="blur(5px)"
+                    borderRadius="lg"
+                    boxShadow="lg"
+                    p={{ base: 1.5, md: 1.5 }}
+                >
                 <Flex
                     direction={{ base: "column", md: "row" }}
                     align={{ base: "stretch", md: "center" }}
@@ -1525,7 +1580,30 @@ export const SatelliteMap: React.FC<SatelliteMapProps> = ({
                         </Flex>
                     )}
                 </Flex>
-            </Box>
+                </Box>
+
+                {/* Botão de Filtragem de Sondas Ativas (apenas para Admin) */}
+                {isAdmin && (
+                    <Box
+                        ref={stopLeafletEvents}
+                        pointerEvents="auto"
+                        onMouseDown={(e) => e.stopPropagation()}
+                        onPointerDown={(e) => e.stopPropagation()}
+                        onTouchStart={(e) => e.stopPropagation()}
+                        onClick={(e) => e.stopPropagation()}
+                        onDoubleClick={(e) => e.stopPropagation()}
+                    >
+                        <ActiveProbesFilterButton
+                            isActive={onlyActiveProbes}
+                            onToggle={handleToggleOnlyActiveProbes}
+                            activeCount={pointCounts.activeCount}
+                            totalCount={pointCounts.totalCount}
+                            manualCount={pointCounts.manualCount}
+                            genericProbeCount={pointCounts.genericProbeCount}
+                        />
+                    </Box>
+                )}
+            </Flex>
 
             {/* KML/KMZ Upload Modal */}
             <KmlUploadModal
