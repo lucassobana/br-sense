@@ -29,6 +29,36 @@
   display: none;
 }
 
+.brs-mobile-scroll-hint {
+  display: none;
+}
+
+@media screen and (max-width: 768px) {
+  .brs-flux-chart-scroll {
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+    padding-bottom: 4px;
+  }
+
+  .brs-flux-chart-scroll svg {
+    min-width: 740px;
+  }
+
+  .brs-mobile-scroll-hint {
+    display: block;
+    font-size: 11px;
+    color: #52677d;
+    margin-bottom: 6px;
+  }
+}
+
+@media screen and (max-width: 640px) {
+  .brs-print-page {
+    padding: 16px 14px;
+    border-radius: 8px;
+  }
+}
+
 @page {
   size: A4 portrait;
   margin: 10mm;
@@ -56,8 +86,19 @@
     min-height: 0 !important;
   }
 
-  .brs-no-print {
+  .brs-no-print,
+  .brs-mobile-scroll-hint {
     display: none !important;
+  }
+
+  .brs-flux-chart-scroll {
+    overflow: visible !important;
+    padding-bottom: 0 !important;
+  }
+
+  .brs-flux-chart-scroll svg {
+    min-width: 0 !important;
+    width: 100% !important;
   }
 
   body[data-brs-printing="true"] > :not([data-brs-print-portal]),

@@ -28,10 +28,12 @@ import {
 } from "@chakra-ui/react";
 import {
   computeProbeStatus,
+  countProbeFilterStats,
   getStoredMapDepthFilter,
   setStoredMapDepthFilter,
   getStoredSelectedDepthRefs,
   setStoredSelectedDepthRefs,
+  isActiveProbeItem,
   DEPTH_CHANGE_EVENT,
 } from "../utils/probeStatus";
 import { useSearchParams, useNavigate } from "react-router-dom";
@@ -45,6 +47,7 @@ import type {
 } from "../components/SoilMoistureChart/SoilMoistureChart";
 import { COLORS } from "../colors/colors";
 import type { MapPoint } from "../components/SatelliteMap/SatelliteMap";
+import { ActiveProbesFilterButton } from "../components/SatelliteMap/ActiveProbesFilterButton";
 import { isUserAdmin } from "../services/auth";
 import { BatteryStatusChart } from "../components/BatteryStatus/BatteryStatusChart";
 import { RainAccumulationCard } from "../components/RainAccumulationCard/RainAccumulationCard";
@@ -225,6 +228,7 @@ export function Dashboard() {
   const userIsAdmin = isUserAdmin();
   const [direction, setDirection] = useState(1);
   const [deviceFilter, setDeviceFilter] = useState<"sondas" | "manuais" | null>(null);
+  const [onlyActiveProbes, setOnlyActiveProbes] = useState<boolean>(false);
 
   const selectedProbe = useMemo(() => {
     if (!probeIdParam) return null;
@@ -420,6 +424,24 @@ export function Dashboard() {
     };
   }, [probes, viewMode]);
 
+  const probeFilterStats = useMemo(() => {
+    const allItems = [
+      ...filteredProbes.map((p) => ({ esn: p.esn, isManualProbe: false })),
+      ...manualProbes.map((mp) => ({ esn: `manual_${mp.id}`, isManualProbe: true })),
+    ];
+    return countProbeFilterStats(allItems);
+  }, [filteredProbes, manualProbes]);
+
+  const handleToggleOnlyActiveProbes = () => {
+    setOnlyActiveProbes((prev) => {
+      const next = !prev;
+      if (next && deviceFilter === "manuais") {
+        setDeviceFilter(null);
+      }
+      return next;
+    });
+  };
+
   const processedTableData = useMemo(() => {
     const farmNameById = new Map<number | undefined, string>(
       farms.map((farm) => [farm.id, farm.name]),
@@ -507,7 +529,9 @@ export function Dashboard() {
     });
 
     let combined = [...mapped, ...mappedManuals];
-    if (deviceFilter === "sondas") {
+    if (userIsAdmin && onlyActiveProbes) {
+      combined = combined.filter(isActiveProbeItem);
+    } else if (deviceFilter === "sondas") {
       combined = combined.filter(item => !item.isManualProbe);
     } else if (deviceFilter === "manuais") {
       combined = combined.filter(item => item.isManualProbe);
@@ -540,7 +564,7 @@ export function Dashboard() {
       if (valA > valB) return sortConfig.direction === "asc" ? 1 : -1;
       return 0;
     });
-  }, [filteredProbes, farms, manualProbes, sortConfig, deviceFilter, selectedDepthRefs, mapDepthFilter]);
+  }, [filteredProbes, farms, manualProbes, sortConfig, deviceFilter, userIsAdmin, onlyActiveProbes, selectedDepthRefs, mapDepthFilter]);
 
   const loadData = useCallback(async () => {
     try {
@@ -974,26 +998,44 @@ export function Dashboard() {
                     </Heading>
 
                     {userIsAdmin && (
-                        <ButtonGroup size="sm" isAttached variant="outline" colorScheme="blue">
-                            <Button 
-                                onClick={() => setDeviceFilter(prev => prev === "sondas" ? null : "sondas")}
-                                bg={deviceFilter === "sondas" ? "blue.600" : "transparent"}
-                                color="white"
-                                _hover={{ bg: deviceFilter === "sondas" ? "blue.700" : "blue.500" }}
-                                _active={{ bg: "blue.700" }}
-                            >
-                                Sondas
-                            </Button>
-                            <Button 
-                                onClick={() => setDeviceFilter(prev => prev === "manuais" ? null : "manuais")}
-                                bg={deviceFilter === "manuais" ? "blue.600" : "transparent"}
-                                color="white"
-                                _hover={{ bg: deviceFilter === "manuais" ? "blue.700" : "blue.500" }}
-                                _active={{ bg: "blue.700" }}
-                            >
-                                Pins Manuais
-                            </Button>
-                        </ButtonGroup>
+                        <Flex align="center" gap={2} wrap="wrap">
+                            <ButtonGroup size="sm" isAttached variant="outline" colorScheme="blue">
+                                <Button 
+                                    onClick={() => setDeviceFilter(prev => prev === "sondas" ? null : "sondas")}
+                                    bg={deviceFilter === "sondas" ? "blue.600" : "transparent"}
+                                    color="white"
+                                    _hover={{ bg: deviceFilter === "sondas" ? "blue.700" : "blue.500" }}
+                                    _active={{ bg: "blue.700" }}
+                                >
+                                    Sondas
+                                </Button>
+                                <Button 
+                                    onClick={() => {
+                                        setDeviceFilter((prev) => {
+                                            const next = prev === "manuais" ? null : "manuais";
+                                            if (next === "manuais") setOnlyActiveProbes(false);
+                                            return next;
+                                        });
+                                    }}
+                                    bg={deviceFilter === "manuais" ? "blue.600" : "transparent"}
+                                    color="white"
+                                    _hover={{ bg: deviceFilter === "manuais" ? "blue.700" : "blue.500" }}
+                                    _active={{ bg: "blue.700" }}
+                                >
+                                    Pins Manuais
+                                </Button>
+                            </ButtonGroup>
+
+                            <ActiveProbesFilterButton
+                                variant="dark"
+                                isActive={onlyActiveProbes}
+                                onToggle={handleToggleOnlyActiveProbes}
+                                activeCount={probeFilterStats.activeCount}
+                                totalCount={probeFilterStats.totalCount}
+                                manualCount={probeFilterStats.manualCount}
+                                genericProbeCount={probeFilterStats.genericProbeCount}
+                            />
+                        </Flex>
                     )}
                   </Flex>
 

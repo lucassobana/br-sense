@@ -7,6 +7,7 @@ import {
   Flex,
   FormControl,
   FormLabel,
+  Grid,
   HStack,
   Select,
   Spinner,
@@ -560,19 +561,30 @@ export function ReportsPage() {
   ]);
 
   const toolbarControls = (
-    <Flex
-      gap={4}
-      wrap="wrap"
-      align="flex-end"
-      justify="space-between"
-    >
-      <Flex gap={3} wrap="wrap" align="flex-end" flex="1" minW="260px">
-        <FormControl maxW="240px">
+    <VStack align="stretch" spacing={3}>
+      <Flex
+        direction={{ base: "column", lg: "row" }}
+        gap={{ base: 3, lg: 4 }}
+        align={{ base: "stretch", lg: "flex-end" }}
+        justify="space-between"
+      >
+      <Grid
+        templateColumns={{
+          base: "1fr",
+          sm: "repeat(2, minmax(0, 1fr))",
+          lg: "minmax(200px, 240px) minmax(240px, 280px)",
+        }}
+        gap={3}
+        flex={{ lg: "1" }}
+        minW={0}
+      >
+        <FormControl minW={0}>
           <FormLabel fontSize="xs" color={reportBrand.muted} mb={1}>
             Fazenda
           </FormLabel>
           <Select
             size="sm"
+            w="full"
             value={selectedFarmId}
             onChange={(e) => handleFarmChange(e.target.value)}
             bg={reportBrand.bg}
@@ -588,12 +600,13 @@ export function ReportsPage() {
           </Select>
         </FormControl>
 
-        <FormControl maxW="280px">
+        <FormControl minW={0}>
           <FormLabel fontSize="xs" color={reportBrand.muted} mb={1}>
             Sonda
           </FormLabel>
           <Select
             size="sm"
+            w="full"
             value={selectedProbe ? String(selectedProbe.id) : ""}
             onChange={(e) => setSelectedProbeId(e.target.value)}
             bg={reportBrand.bg}
@@ -609,9 +622,9 @@ export function ReportsPage() {
             ))}
           </Select>
         </FormControl>
-      </Flex>
+      </Grid>
 
-      <Box>
+      <Box flexShrink={0}>
         <Text fontSize="xs" color={reportBrand.muted} mb={1}>
           Período do relatório
         </Text>
@@ -622,6 +635,7 @@ export function ReportsPage() {
           onPeriodChange={handlePeriodChange}
         />
       </Box>
+      </Flex>
 
       {fallbackPeriodHint && (
         <Alert
@@ -665,7 +679,7 @@ export function ReportsPage() {
           </Flex>
         </Alert>
       )}
-    </Flex>
+    </VStack>
   );
 
   if (loadingCatalog) {

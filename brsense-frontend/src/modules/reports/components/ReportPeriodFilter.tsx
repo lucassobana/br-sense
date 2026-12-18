@@ -75,7 +75,7 @@ export function ReportPeriodFilter({
   };
 
   return (
-    <HStack spacing={2}>
+    <HStack spacing={2} flexWrap="wrap">
       {isCustom && (
         <Button
           size="sm"

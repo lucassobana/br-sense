@@ -23,6 +23,7 @@ import { KmlLayersControl } from './KmlLayersControl';
 import { KmlUploadModal } from './KmlUploadModal';
 import { NdviLayersControl } from './NdviLayersControl';
 import { ActiveProbesFilterButton } from './ActiveProbesFilterButton';
+import { countProbeFilterStats, isActiveProbeItem } from '../../utils/probeStatus';
 import { getNdviAreas, saveMapLayersVisibility } from '../../services/api';
 import {
     NdviMapOverlay,
@@ -174,11 +175,6 @@ interface DisplayMapPoint extends MapPoint {
     displayLng: number;
     isDisplaced: boolean;
 }
-
-const isManualPinPoint = (point: MapPoint): boolean => Boolean(point.isManualProbe);
-
-const isActiveProbePoint = (point: MapPoint): boolean =>
-    !isManualPinPoint(point) && (point.esn ?? '').trim().startsWith('0-50');
 
 interface SatelliteMapProps {
     points: MapPoint[];
@@ -938,40 +934,19 @@ export const SatelliteMap: React.FC<SatelliteMapProps> = ({
     });
 
     // --- Filtragem de Sondas Ativas (Admin) e Dispersão de Pontos ---
-    const pointCounts = useMemo(() => {
-        let manualCount = 0;
-        let genericProbeCount = 0;
-        let activeCount = 0;
-
-        for (const p of points) {
-            if (isManualPinPoint(p)) {
-                manualCount += 1;
-            } else if (isActiveProbePoint(p)) {
-                activeCount += 1;
-            } else {
-                genericProbeCount += 1;
-            }
-        }
-
-        return {
-            totalCount: points.length,
-            manualCount,
-            genericProbeCount,
-            activeCount,
-        };
-    }, [points]);
+    const pointCounts = useMemo(() => countProbeFilterStats(points), [points]);
 
     const isActiveProbesFilterApplied = isAdmin && onlyActiveProbes;
 
     const visiblePoints = useMemo(() => {
         if (!isActiveProbesFilterApplied) return points;
-        return points.filter(isActiveProbePoint);
+        return points.filter(isActiveProbeItem);
     }, [points, isActiveProbesFilterApplied]);
 
     const handleToggleOnlyActiveProbes = () => {
         setOnlyActiveProbes((prev) => {
             const next = !prev;
-            if (next && selectedPoint && !isActiveProbePoint(selectedPoint)) {
+            if (next && selectedPoint && !isActiveProbeItem(selectedPoint)) {
                 setSelectedPoint(null);
             }
             return next;

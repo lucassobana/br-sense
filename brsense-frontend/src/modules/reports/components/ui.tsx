@@ -92,7 +92,10 @@ export function DataTable({
       overflowX="auto"
       maxW="100%"
       mb="3"
-      sx={{ "@media print": { overflow: "visible" } }}
+      sx={{
+        WebkitOverflowScrolling: "touch",
+        "@media print": { overflow: "visible" },
+      }}
     >
       <Table
         size="sm"
@@ -107,6 +110,10 @@ export function DataTable({
             textTransform: "none",
             letterSpacing: "normal",
             fontVariantNumeric: "tabular-nums",
+            "@media screen and (max-width: 640px)": {
+              fontSize: light ? "10px" : "11px",
+              padding: light ? "5px 4px" : "7px 6px",
+            },
           },
           "& thead": { display: "table-header-group" },
           "& tr": { breakInside: "avoid" },
@@ -132,7 +139,8 @@ export function DataTable({
                 key={i}
                 color={color}
                 fontWeight="600"
-                whiteSpace="nowrap"
+                whiteSpace={{ base: "normal", md: "nowrap" }}
+                sx={{ "@media print": { whiteSpace: "nowrap" } }}
               >
                 {h}
               </Th>

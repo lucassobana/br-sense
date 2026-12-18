@@ -38,22 +38,92 @@ function formatDepthSpan(report: SeasonReportData): string {
 export function ReportIdentification({ report }: Shared) {
   const dapInfo =
     report.currentDap !== null ? `${report.crop} (${report.currentDap} DAP)` : report.crop;
+  const periodText = `${fullDate(report.period.start)} a ${fullDate(report.period.end)}`;
+  const depthSpan = formatDepthSpan(report);
 
   return (
-    <DataTable
-      light
-      caption="Identificação do relatório"
-      headers={["Fazenda", "Sonda", "Cultura / DAP", "Período", "Profundidades"]}
-      rows={[
-        [
-          report.farm.name,
-          report.point.name,
-          dapInfo,
-          `${fullDate(report.period.start)} a ${fullDate(report.period.end)}`,
-          formatDepthSpan(report),
-        ],
-      ]}
-    />
+    <>
+      {/* Layout em grade compacta para telas mobile (evita corte horizontal das colunas) */}
+      <Box
+        display={{ base: "block", md: "none" }}
+        mb="3"
+        sx={{ "@media print": { display: "none !important" } }}
+      >
+        <Text fontSize="10.5px" color="#52677D" mb="1.5">
+          Identificação do relatório
+        </Text>
+        <Grid
+          templateColumns="repeat(2, minmax(0, 1fr))"
+          gap="2"
+          bg="#F8FAFC"
+          border="1px solid #DCE5ED"
+          borderRadius="md"
+          p="2.5"
+        >
+          <Box minW="0">
+            <Text fontSize="9.5px" fontWeight="600" color="#52677D">
+              Fazenda
+            </Text>
+            <Text fontSize="11px" color="#1A2E45" wordBreak="break-word">
+              {report.farm.name}
+            </Text>
+          </Box>
+          <Box minW="0">
+            <Text fontSize="9.5px" fontWeight="600" color="#52677D">
+              Sonda
+            </Text>
+            <Text fontSize="11px" color="#1A2E45" wordBreak="break-word">
+              {report.point.name}
+            </Text>
+          </Box>
+          <Box minW="0">
+            <Text fontSize="9.5px" fontWeight="600" color="#52677D">
+              Cultura / DAP
+            </Text>
+            <Text fontSize="11px" color="#1A2E45" wordBreak="break-word">
+              {dapInfo}
+            </Text>
+          </Box>
+          <Box minW="0">
+            <Text fontSize="9.5px" fontWeight="600" color="#52677D">
+              Profundidades
+            </Text>
+            <Text fontSize="11px" color="#1A2E45">
+              {depthSpan}
+            </Text>
+          </Box>
+          <Box gridColumn="1 / -1" minW="0" pt="1" borderTop="1px solid #DCE5ED">
+            <Text fontSize="9.5px" fontWeight="600" color="#52677D">
+              Período
+            </Text>
+            <Text fontSize="11px" color="#1A2E45">
+              {periodText}
+            </Text>
+          </Box>
+        </Grid>
+      </Box>
+
+      {/* Tabela completa no desktop e na impressão A4 */}
+      <Box
+        display={{ base: "none", md: "block" }}
+        sx={{ "@media print": { display: "block !important" } }}
+      >
+        <DataTable
+          light
+          caption="Identificação do relatório"
+          headers={["Fazenda", "Sonda", "Cultura / DAP", "Período", "Profundidades"]}
+          rows={[
+            [
+              report.farm.name,
+              report.point.name,
+              dapInfo,
+              periodText,
+              depthSpan,
+            ],
+          ]}
+        />
+      </Box>
+    </>
   );
 }
 
@@ -90,34 +160,38 @@ export function StatsGrid({ report, light = false }: Shared) {
 
   return (
     <Grid
-      templateColumns={
-        light
-          ? "repeat(4,minmax(0,1fr))"
-          : { base: "repeat(2,minmax(0,1fr))", md: "repeat(4,minmax(0,1fr))" }
-      }
-      gap="3"
+      templateColumns={{ base: "repeat(2, minmax(0, 1fr))", md: "repeat(4, minmax(0, 1fr))" }}
+      gap={{ base: "2.5", md: "3" }}
       mb="4"
       data-testid="summary-metrics"
+      sx={{
+        "@media print": {
+          gridTemplateColumns: "repeat(4, minmax(0, 1fr)) !important",
+        },
+      }}
     >
       {stats.map(([label, value, unit]) => (
         <Box
           key={label}
+          minW="0"
           bg={light ? "#F0F4F8" : reportBrand.panel}
           border={light ? "1px solid #DCE5ED" : `1px solid ${reportBrand.line}`}
-          p={light ? "3" : "4"}
+          p={light ? { base: "2.5", md: "3" } : "4"}
           borderRadius={light ? "md" : "lg"}
         >
           <Text
             fontSize={light ? "10px" : "12px"}
             color={light ? "#52677D" : reportBrand.muted}
+            lineHeight="1.3"
           >
             {label}
           </Text>
           <Text
-            fontSize={light ? "20px" : "26px"}
+            fontSize={light ? { base: "18px", md: "20px" } : "26px"}
             lineHeight="1.35"
             fontWeight="600"
             color={light ? "#1A2E45" : reportBrand.text}
+            whiteSpace="nowrap"
             sx={{ fontVariantNumeric: "tabular-nums" }}
           >
             {value}
@@ -125,6 +199,7 @@ export function StatsGrid({ report, light = false }: Shared) {
           <Text
             fontSize={light ? "10px" : "11px"}
             color={light ? "#52677D" : reportBrand.muted}
+            lineHeight="1.3"
           >
             {unit}
           </Text>
@@ -466,12 +541,13 @@ export function NdviSection({ report, light = false }: Shared) {
 
       {filteredImages.length > 0 && (
         <Grid
-          templateColumns={
-            light
-              ? "repeat(2, minmax(0, 1fr))"
-              : { base: "1fr", md: "repeat(2, minmax(0, 1fr))" }
-          }
+          templateColumns={{ base: "1fr", sm: "repeat(2, minmax(0, 1fr))" }}
           gap="3"
+          sx={{
+            "@media print": {
+              gridTemplateColumns: "repeat(2, minmax(0, 1fr)) !important",
+            },
+          }}
         >
           {filteredImages.map((img) => {
             const totalBins = img.histogram.reduce((sum, b) => sum + b.count, 0);

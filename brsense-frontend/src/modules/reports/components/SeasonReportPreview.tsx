@@ -129,14 +129,16 @@ export function SeasonReportPreview({
       lang="pt-BR"
       bg={reportBrand.bg}
       color={reportBrand.text}
-      minH="100vh"
+      minH={{ base: "auto", md: "100%" }}
       data-testid="season-report-preview"
     >
       <Box
         className="brs-no-print"
         maxW="1440px"
         mx="auto"
-        p={{ base: 4, lg: 7 }}
+        px={{ base: 2.5, sm: 4, lg: 7 }}
+        pt={{ base: 3, sm: 4, lg: 7 }}
+        pb={{ base: 3, md: 7 }}
       >
         {/* Cabeçalho principal */}
         <Flex
@@ -331,7 +333,7 @@ export function SeasonReportPreview({
         </Text>
 
         {/* Prévia A4 */}
-        <Box overflowX="auto" pb={4}>
+        <Box overflowX="auto" pb={0}>
           {screenDocument}
         </Box>
       </Box>

@@ -155,3 +155,37 @@ export function computeProbeStatus(
     isCustomDepth,
   };
 }
+
+export interface ProbeFilterableItem {
+  esn?: string | null;
+  isManualProbe?: boolean;
+}
+
+export const isManualPinItem = (item: ProbeFilterableItem): boolean =>
+  Boolean(item.isManualProbe);
+
+export const isActiveProbeItem = (item: ProbeFilterableItem): boolean =>
+  !isManualPinItem(item) && (item.esn ?? "").trim().startsWith("0-50");
+
+export const countProbeFilterStats = (items: ProbeFilterableItem[]) => {
+  let manualCount = 0;
+  let genericProbeCount = 0;
+  let activeCount = 0;
+
+  for (const item of items) {
+    if (isManualPinItem(item)) {
+      manualCount += 1;
+    } else if (isActiveProbeItem(item)) {
+      activeCount += 1;
+    } else {
+      genericProbeCount += 1;
+    }
+  }
+
+  return {
+    totalCount: items.length,
+    manualCount,
+    genericProbeCount,
+    activeCount,
+  };
+};

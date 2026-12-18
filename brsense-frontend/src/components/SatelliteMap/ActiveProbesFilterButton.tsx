@@ -10,6 +10,8 @@ export interface ActiveProbesFilterButtonProps {
   totalCount: number;
   manualCount: number;
   genericProbeCount: number;
+  /** "map" para overlay claro sobre o mapa; "dark" para barras sobre fundo escuro */
+  variant?: "map" | "dark";
 }
 
 const formatHiddenBreakdown = (
@@ -42,8 +44,10 @@ export const ActiveProbesFilterButton: React.FC<ActiveProbesFilterButtonProps> =
   totalCount,
   manualCount,
   genericProbeCount,
+  variant = "map",
 }) => {
   const [hasInteracted, setHasInteracted] = useState(false);
+  const isDark = variant === "dark";
   const hiddenCount = manualCount + genericProbeCount;
   const hiddenBreakdown = formatHiddenBreakdown(manualCount, genericProbeCount);
 
@@ -58,8 +62,8 @@ export const ActiveProbesFilterButton: React.FC<ActiveProbesFilterButtonProps> =
   const liveAnnouncement = !hasInteracted
     ? ""
     : isActive
-      ? `Filtro ativado: exibindo ${formatActiveProbes(activeCount)} no mapa.`
-      : `Filtro desativado: exibindo todos os ${totalCount} ${totalCount === 1 ? "ponto" : "pontos"} no mapa.`;
+      ? `Filtro ativado: exibindo ${formatActiveProbes(activeCount)}.`
+      : `Filtro desativado: exibindo todos os ${totalCount} ${totalCount === 1 ? "item" : "itens"}.`;
 
   const handleClick = () => {
     setHasInteracted(true);
@@ -89,30 +93,48 @@ export const ActiveProbesFilterButton: React.FC<ActiveProbesFilterButtonProps> =
           aria-label="Somente ativas: filtrar pins manuais e sondas fora do padrão ESN 0-50"
           display="inline-flex"
           alignItems="center"
-          h={{ base: "36px", md: "44px" }}
+          h={isDark ? "32px" : { base: "36px", md: "44px" }}
           minW="44px"
-          px={{ base: 2.5, md: 3 }}
+          px={isDark ? { base: 2, md: 2.5 } : { base: 2.5, md: 3 }}
           borderRadius="full"
           cursor="pointer"
           userSelect="none"
-          bg={isActive ? COLORS.primaryDark : "rgba(255, 255, 255, 0.95)"}
+          bg={
+            isActive
+              ? COLORS.primaryDark
+              : isDark
+                ? "rgba(255, 255, 255, 0.06)"
+                : "rgba(255, 255, 255, 0.95)"
+          }
           bgGradient={
             isActive
               ? `linear(to-r, ${COLORS.primaryDark}, #1E70B8)`
               : undefined
           }
-          color={isActive ? COLORS.textPrimary : "gray.700"}
+          color={isActive || isDark ? COLORS.textPrimary : "gray.700"}
           border="1px solid"
-          borderColor={isActive ? "#4DA3EB" : "rgba(15, 23, 42, 0.1)"}
+          borderColor={
+            isActive
+              ? "#4DA3EB"
+              : isDark
+                ? "rgba(77, 163, 235, 0.45)"
+                : "rgba(15, 23, 42, 0.1)"
+          }
           boxShadow={
             isActive
-              ? "0 8px 24px rgba(11, 95, 165, 0.45), 0 0 0 1px rgba(77, 163, 235, 0.35)"
-              : "lg"
+              ? "0 6px 20px rgba(11, 95, 165, 0.45), 0 0 0 1px rgba(77, 163, 235, 0.35)"
+              : isDark
+                ? "none"
+                : "lg"
           }
-          backdropFilter="blur(10px)"
+          backdropFilter={isDark ? undefined : "blur(10px)"}
           transition="background-color 0.2s ease, border-color 0.2s ease, box-shadow 0.2s ease, transform 0.15s ease"
           _hover={{
-            bg: isActive ? "#09528E" : "white",
+            bg: isActive
+              ? "#09528E"
+              : isDark
+                ? "rgba(48, 132, 201, 0.2)"
+                : "white",
             bgGradient: isActive
               ? "linear(to-r, #09528E, #1B64A6)"
               : undefined,
@@ -133,28 +155,40 @@ export const ActiveProbesFilterButton: React.FC<ActiveProbesFilterButtonProps> =
             },
           }}
         >
-          <HStack spacing={{ base: 1.5, md: 2 }}>
+          <HStack spacing={isDark ? { base: 1.5, md: 2 } : { base: 1.5, md: 2 }}>
             {/* Ícone com indicador de estado */}
             <Flex
               position="relative"
               align="center"
               justify="center"
-              w={{ base: "22px", md: "24px" }}
-              h={{ base: "22px", md: "24px" }}
+              w={isDark ? "18px" : { base: "22px", md: "24px" }}
+              h={isDark ? "18px" : { base: "22px", md: "24px" }}
               borderRadius="full"
-              bg={isActive ? "rgba(255, 255, 255, 0.2)" : "rgba(48, 132, 201, 0.14)"}
-              color={isActive ? COLORS.textPrimary : COLORS.primaryDark}
+              bg={
+                isActive
+                  ? "rgba(255, 255, 255, 0.2)"
+                  : isDark
+                    ? "rgba(48, 132, 201, 0.22)"
+                    : "rgba(48, 132, 201, 0.14)"
+              }
+              color={
+                isActive
+                  ? COLORS.textPrimary
+                  : isDark
+                    ? "#87C8F7"
+                    : COLORS.primaryDark
+              }
               flexShrink={0}
               aria-hidden="true"
             >
-              <Filter size={12} strokeWidth={2.3} />
+              <Filter size={isDark ? 10 : 12} strokeWidth={2.3} />
               {isActive && (
                 <Box
                   position="absolute"
                   top="-1px"
                   right="-1px"
-                  w="7px"
-                  h="7px"
+                  w={isDark ? "6px" : "7px"}
+                  h={isDark ? "6px" : "7px"}
                   borderRadius="full"
                   bg="#87C8F7"
                   border={`1.5px solid ${COLORS.primaryDark}`}
@@ -175,13 +209,28 @@ export const ActiveProbesFilterButton: React.FC<ActiveProbesFilterButtonProps> =
 
             {/* Contador em tempo real */}
             <Box
+              display={isDark ? { base: "none", sm: "inline-flex" } : "inline-flex"}
               px={1.5}
               py={0.5}
               borderRadius="full"
-              bg={isActive ? "rgba(10, 18, 38, 0.32)" : "gray.100"}
-              color={isActive ? COLORS.textPrimary : "gray.600"}
+              bg={
+                isActive
+                  ? "rgba(10, 18, 38, 0.32)"
+                  : isDark
+                    ? "whiteAlpha.100"
+                    : "gray.100"
+              }
+              color={
+                isActive
+                  ? COLORS.textPrimary
+                  : isDark
+                    ? "whiteAlpha.800"
+                    : "gray.600"
+              }
               border="1px solid"
-              borderColor={isActive ? "rgba(255, 255, 255, 0.22)" : "transparent"}
+              borderColor={
+                isActive ? "rgba(255, 255, 255, 0.22)" : "transparent"
+              }
               fontSize="10px"
               fontWeight="bold"
               lineHeight="1.2"
@@ -194,12 +243,20 @@ export const ActiveProbesFilterButton: React.FC<ActiveProbesFilterButtonProps> =
 
             {/* Indicador visual estilo switch */}
             <Box
-              w="28px"
-              h="16px"
+              w={isDark ? "24px" : "28px"}
+              h={isDark ? "14px" : "16px"}
               borderRadius="full"
-              bg={isActive ? "rgba(10, 18, 38, 0.45)" : "gray.300"}
+              bg={
+                isActive
+                  ? "rgba(10, 18, 38, 0.45)"
+                  : isDark
+                    ? "whiteAlpha.300"
+                    : "gray.300"
+              }
               border="1px solid"
-              borderColor={isActive ? "rgba(135, 200, 247, 0.55)" : "transparent"}
+              borderColor={
+                isActive ? "rgba(135, 200, 247, 0.55)" : "transparent"
+              }
               p="1px"
               display="flex"
               alignItems="center"
@@ -213,12 +270,18 @@ export const ActiveProbesFilterButton: React.FC<ActiveProbesFilterButtonProps> =
               }}
             >
               <Box
-                w="12px"
-                h="12px"
+                w={isDark ? "10px" : "12px"}
+                h={isDark ? "10px" : "12px"}
                 borderRadius="full"
                 bg="white"
                 boxShadow="0 1px 3px rgba(0, 0, 0, 0.3)"
-                transform={isActive ? "translateX(12px)" : "translateX(0)"}
+                transform={
+                  isActive
+                    ? isDark
+                      ? "translateX(10px)"
+                      : "translateX(12px)"
+                    : "translateX(0)"
+                }
                 transition="transform 0.2s cubic-bezier(0.22, 1, 0.36, 1)"
                 sx={{
                   "@media (prefers-reduced-motion: reduce)": {

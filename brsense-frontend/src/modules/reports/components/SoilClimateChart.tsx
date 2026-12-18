@@ -226,15 +226,21 @@ export function SoilClimateChart({
       minW="0"
       data-testid={showFlux ? "integrated-chart" : "soil-chart"}
     >
-      <svg
-        viewBox={`0 0 ${width} ${height}`}
-        width="100%"
-        style={{
-          display: "block",
-          fontFamily: "Arial, Helvetica, sans-serif",
-          fontSize: "11px",
-          color: colors.muted,
-        }}
+      {showFlux && (
+        <Text className="brs-mobile-scroll-hint">
+          Deslize para o lado para ver toda a tabela e o gráfico.
+        </Text>
+      )}
+      <Box className={showFlux ? "brs-flux-chart-scroll" : undefined}>
+        <svg
+          viewBox={`0 0 ${width} ${height}`}
+          width="100%"
+          style={{
+            display: "block",
+            fontFamily: "Arial, Helvetica, sans-serif",
+            fontSize: showFlux ? "11px" : "12px",
+            color: colors.muted,
+          }}
         role="img"
         aria-label={
           showFlux
@@ -648,6 +654,7 @@ export function SoilClimateChart({
           </text>
         )}
       </svg>
+      </Box>
 
       <Flex
         gap="3"

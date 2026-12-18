@@ -97,9 +97,11 @@ export function PrintDocument({
                 <Image
                   src={logoSrc}
                   alt="BR Sense"
-                  w="56px"
+                  w={{ base: "44px", sm: "56px" }}
                   h="auto"
+                  flexShrink={0}
                   objectFit="contain"
+                  sx={{ "@media print": { width: "56px !important" } }}
                 />
               )}
             </Flex>
@@ -123,7 +125,7 @@ export function PrintDocument({
               <Text>
                 {report.id} · Solo, clima, raízes, NDVI e pluviometria · {report.point.name}
               </Text>
-              <Text>
+              <Text flexShrink={0} whiteSpace="nowrap">
                 {index + 1}/{totalPages}
               </Text>
             </Flex>
